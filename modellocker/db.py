@@ -232,7 +232,8 @@ ADDED_COLUMNS = [("models", "eval_mode", "TEXT DEFAULT ''"),
                  ("machines", "ram_bw", "REAL DEFAULT 0"),       # GB/s measured or reported; 0 = from ram_kind
                  ("machines", "local", "INTEGER DEFAULT 0"),     # ModelLocker runs on this computer too
                  ("machines", "runner_url", "TEXT DEFAULT ''"),  # its OpenAI-compatible server (llama-swap, Ollama...)
-                 ("models", "auto_update", "INTEGER DEFAULT 0")]  # download new upstream revisions without asking
+                 ("models", "auto_update", "INTEGER DEFAULT 0"),  # download new upstream revisions without asking
+                 ("models", "pinned_sha256", "TEXT DEFAULT ''")]  # URL sources: the SHA-256 every download must match
 
 
 def migrate(conn: sqlite3.Connection) -> None:

@@ -27,6 +27,7 @@ class Source:
 
 OLLAMA_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?(:[A-Za-z0-9._-]+)?$")
 WEIGHT_URL = re.compile(r"(?i)\.(gguf|safetensors|ckpt|pt|pth|bin|onnx|sft)$")
+ARCHIVE_URL = re.compile(r"(?i)\.zip$")
 
 
 def _ollama(ref: str) -> Source:
@@ -80,15 +81,20 @@ def parse(text: str) -> Source:
         if not parts:
             raise ValueError("Ollama links must look like ollama.com/library/<model>:<tag>")
         return _ollama("/".join(parts[:2]))
-    if u.scheme == "https" and WEIGHT_URL.search(u.path):
-        url = text.split("#", 1)[0]
-        frag = text.split("#", 1)[1] if "#" in text else ""
-        sha = frag.removeprefix("sha256=").lower() if frag.startswith("sha256=") else ""
+    frag = text.split("#", 1)[1] if "#" in text else ""
+    sha = frag.removeprefix("sha256=").lower() if frag.startswith("sha256=") else ""
+    if u.scheme == "https" and (WEIGHT_URL.search(u.path) or ARCHIVE_URL.search(u.path) or sha):
         if sha and not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ValueError("#sha256= must be 64 hex characters")
-        return Source("url", url, sha, PurePosixPath(u.path).name)
+        if ARCHIVE_URL.search(u.path) and not sha:
+            raise ValueError("a .zip link needs its SHA-256 pinned, so the archive can be checked before it is "
+                             "unpacked: add #sha256=<64 hex characters> to the link")
+        return Source("url", text.split("#", 1)[0], sha, PurePosixPath(u.path).name)
+    if u.scheme == "http" and (WEIGHT_URL.search(u.path) or ARCHIVE_URL.search(u.path)):
+        raise ValueError("only https links are downloaded")
     raise ValueError("unrecognised source: paste a Hugging Face repo (org/name), a Civitai, ModelScope or Ollama link, "
-                     "or an https link to a model file (.gguf, .safetensors...)")
+                     "an https link to a model file (.gguf, .safetensors...), or any https link (a .zip, say) with "
+                     "#sha256=<its SHA-256> at the end")
 
 
 NAMES = {"hf": "Hugging Face", "civitai": "Civitai", "modelscope": "ModelScope", "ollama": "Ollama library",

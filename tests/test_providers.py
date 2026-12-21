@@ -167,7 +167,8 @@ def test_url_with_sha256(env):
     m = conn.execute("SELECT * FROM models WHERE id=?", (mid,)).fetchone()
     assert m["upstream_sha"] == '"v1"' and watch.check_other(conn, m, http) == "ok"
     http.routes[url].headers["etag"] = '"v2"'
-    assert watch.check_other(conn, m, http) == "update-available"
+    assert watch.check_other(conn, m, http) == "ok"            # pinned: a changed file can't pass, so no update
+    assert conn.execute("SELECT 1 FROM events WHERE kind='upstream-changed' AND model_id=?", (mid,)).fetchone()
     assert "llama-server -mu http://lib.test/files/" in c.get(f"/model/{mid}").text
 
 

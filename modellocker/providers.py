@@ -16,6 +16,7 @@ from urllib.parse import quote, urlparse
 
 from . import db
 from .config import Settings
+from . import archive
 from .fetch import (FetchError, IntegrityError, PICKLE_EXT, Stopped, StopCheck, check_free_space, commit_snapshot, is_weight,
                     remove_tree,
                     library_used, parse_patterns, safe_relpath, sha256_file, staging_dir, SMALL_FILE_LIMIT)
@@ -30,13 +31,13 @@ OLLAMA_FILES = {"application/vnd.ollama.image.model": "model.gguf", "application
 
 
 def stream_to(http: Any, url: str, dest, *, headers: dict | None = None, stop: StopCheck | None = None,
-              auth_hint: str = "", attempts: int = 6) -> None:
+              auth_hint: str = "", attempts: int = 6, max_bytes: int | None = None) -> None:
     """GET url into dest, resuming the .part file with a Range request when the connection drops."""
     for attempt in range(1, attempts + 1):
         part = dest.with_name(dest.name + ".part")
         before = part.stat().st_size if part.exists() else 0
         try:
-            return _stream_once(http, url, dest, headers=headers, stop=stop, auth_hint=auth_hint)
+            return _stream_once(http, url, dest, headers=headers, stop=stop, auth_hint=auth_hint, max_bytes=max_bytes)
         except (FetchError, Stopped):
             raise
         except Exception as exc:  # noqa: BLE001 - dropped connections, timeouts
@@ -47,7 +48,8 @@ def stream_to(http: Any, url: str, dest, *, headers: dict | None = None, stop: S
             time.sleep(0 if grew else min(30, 2 ** attempt))
 
 
-def _stream_once(http: Any, url: str, dest, *, headers: dict | None, stop: StopCheck | None, auth_hint: str) -> None:
+def _stream_once(http: Any, url: str, dest, *, headers: dict | None, stop: StopCheck | None, auth_hint: str,
+                 max_bytes: int | None = None) -> None:
     part = dest.with_name(dest.name + ".part")
     dest.parent.mkdir(parents=True, exist_ok=True)
     h = dict(headers or {})
@@ -62,8 +64,15 @@ def _stream_once(http: Any, url: str, dest, *, headers: dict | None, stop: StopC
         else:
             r.raise_for_status()
             mode = "ab" if offset and r.status_code == 206 else "wb"
+            written = offset if mode == "ab" else 0
             with open(part, mode) as f:
                 for i, chunk in enumerate(r.iter_bytes(8 * 1024 * 1024)):
+                    written += len(chunk)
+                    if max_bytes is not None and written > max_bytes:
+                        f.close()
+                        part.unlink(missing_ok=True)
+                        raise FetchError(f"{dest.name}: the download passed {max_bytes / 1e9:.2f} GB, more than the "
+                                         "archive size limit leaves room for; stopped")
                     f.write(chunk)
                     if stop is not None and i % 16 == 15 and (action := stop()):
                         raise Stopped(action)
@@ -225,15 +234,22 @@ def split_url(raw: str) -> tuple[str, str]:
 
 def run_url(settings: Settings, conn: sqlite3.Connection, job, model, http: Any, stop: StopCheck | None = None) -> str:
     url = model["repo_id"]
-    expected = (job["requested_revision"] or "").lower()
+    pinned = (model["pinned_sha256"] if "pinned_sha256" in model.keys() else "") or ""
+    expected = (job["requested_revision"] or pinned or "").lower()
     if expected and _already(conn, model, expected):
         return f"already archived at {expected[:12]}"
     fname = safe_relpath(PurePosixPath(urlparse(url).path).name or "download.bin")
+    is_zip = fname.lower().endswith(".zip")
+    if is_zip and not expected:
+        raise FetchError("a .zip is only unpacked when its SHA-256 is pinned: add the model again with "
+                         "#sha256=<its SHA-256> at the end of the link")
     head = http.head(url, follow_redirects=True, timeout=30)
     total = int(head.headers.get("content-length") or 0) if head.status_code < 400 else 0
     staging = _begin(settings, conn, job, model, total, f"url-{hashlib.sha1(url.encode()).hexdigest()[:10]}")
+    room = max(0, settings.cap_bytes - library_used(conn))
     path = staging / fname
-    stream_to(http, url, path, stop=stop)
+    if not path.is_file():                                   # a retry keeps a finished download
+        stream_to(http, url, path, stop=stop, max_bytes=room)
     digest = _check(path, expected, fname)
     if _already(conn, model, digest):
         remove_tree(staging)
@@ -241,13 +257,28 @@ def run_url(settings: Settings, conn: sqlite3.Connection, job, model, http: Any,
     files = [{"relpath": fname, "size": path.stat().st_size, "sha256": digest,
               "upstream_check": "url-sha256" if expected else "none"}]
     quarantine = PurePosixPath(fname).suffix.lower() in PICKLE_EXT
-    commit_snapshot(settings, conn, model, digest, staging, files, model["license"] or "", quarantine,
-                    {"source_url": url, "expected_sha256": expected or None})
+    extra = {"source_url": url, "expected_sha256": expected or None}
+    if is_zip:
+        folder = safe_relpath(PurePosixPath(fname).stem or "archive")
+        out = staging / folder
+        if out.exists():
+            remove_tree(out)                                 # a half-unpacked earlier try
+        unpacked = archive.extract_zip(path, out, max_total=max(0, room - path.stat().st_size))
+        for f in unpacked:
+            files.append({"relpath": f"{folder}/{f['relpath']}", "size": f["size"], "sha256": f["sha256"],
+                          "upstream_check": "archive-sha256"})
+        held = [f["relpath"] for f in unpacked if f["pickle"]]
+        quarantine = quarantine or bool(held)
+        extra.update({"archive": fname, "unpacked_to": folder, "pickle_files": held})
+    commit_snapshot(settings, conn, model, digest, staging, files, model["license"] or "", quarantine, extra)
     etag = head.headers.get("etag") or head.headers.get("last-modified") or ""
     if etag:
         conn.execute("UPDATE models SET upstream_sha=? WHERE id=?", (etag, model["id"]))
         db.kv_set(conn, f"upstream-new:{model['id']}", "")
-    return f"archived {fname} ({digest[:12]})" + (", SHA-256 matched" if expected else ", no published hash to check against")
+    msg = f"archived {fname} ({digest[:12]})" + (", SHA-256 matched" if expected else ", no published hash to check against")
+    if is_zip:
+        msg += f", unpacked {len(files) - 1} files into {folder}/"
+    return msg + (" (quarantined: pickle files)" if quarantine else "")
 
 
 def check_url(conn, m, http: Any) -> str:
@@ -265,7 +296,14 @@ def check_url(conn, m, http: Any) -> str:
         return "ok"
     if db.kv_get(conn, f"upstream-new:{m['id']}") != etag:      # the archived file's ETag stays in upstream_sha
         db.kv_set(conn, f"upstream-new:{m['id']}", etag)
-        db.event(conn, "new-revision", f"{m['key']}: the file changed upstream ({etag[:24]})", m["id"])
+        if m["pinned_sha256"] if "pinned_sha256" in m.keys() else "":
+            db.event(conn, "upstream-changed", f"{m['key']}: the file changed upstream ({etag[:24]}), so it no longer "
+                     "matches the pinned SHA-256. Your copy is kept; to take the new file, add the link again with "
+                     "its new #sha256=", m["id"])
+        else:
+            db.event(conn, "new-revision", f"{m['key']}: the file changed upstream ({etag[:24]})", m["id"])
+    if m["pinned_sha256"] if "pinned_sha256" in m.keys() else "":
+        return "ok"                  # a pinned file can't update itself: offering an update would only fail the check
     return "update-available"
 
 

@@ -587,6 +587,10 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
                          "category=?, include_patterns=?, track=CASE WHEN ? THEN 0 WHEN status='discovered' THEN 1 "
                          "ELSE track END WHERE id=?", (category, merged, int(lock), existing["id"]))
             model_id = existing["id"]
+            if src.source == "url" and src.revision and src.revision != (existing["pinned_sha256"] or ""):
+                conn.execute("UPDATE models SET pinned_sha256=? WHERE id=?", (src.revision, model_id))
+                db.event(conn, "edited", f"pinned SHA-256 {_short(existing['pinned_sha256'])} -> {_short(src.revision)}",
+                         model_id)
             if existing["status"] != "discovered" and (merged != (existing["include_patterns"] or "")
                                                        or category != existing["category"]):
                 db.event(conn, "edited", f"added again: include_patterns {_short(existing['include_patterns'])} -> "
@@ -603,10 +607,11 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         else:
             cur = conn.execute(
                 "INSERT INTO models(key, source, repo_id, name, category, publisher, variant, priority, notes, "
-                "include_patterns, civitai_version, status, track, auto_update, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "include_patterns, civitai_version, pinned_sha256, status, track, auto_update, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (src.key, src.source, src.repo_id, src.name or src.repo_id, category, src.publisher, variant, priority,
-                 notes, include_patterns, src.revision if src.source == "civitai" else "", "approved",
+                 notes, include_patterns, src.revision if src.source == "civitai" else "",
+                 src.revision if src.source == "url" else "", "approved",
                  0 if lock else 1,
                  int(not lock and auto_ok(src.source)
                      and (settings.auto_update_default if auto_update is None else auto_update)), db.now()))
