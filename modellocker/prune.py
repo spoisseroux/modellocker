@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path
 
 from . import db
 from .config import Settings
-from .fetch import remove_tree, FetchError
+from .fetch import owned_staging, remove_tree, FetchError
 
 PROTECTED_UPSTREAM = ("removed", "gated", "disabled")
 
@@ -96,10 +95,9 @@ def delete_model(settings: Settings, conn: sqlite3.Connection, model_id: int) ->
         for table in ("files", "prune_plan", "backups"):
             conn.execute(f"DELETE FROM {table} WHERE revision_id IN ({marks})", ids)
         conn.execute(f"DELETE FROM revisions WHERE id IN ({marks})", ids)
-    root = settings.root.resolve()
     for j in conn.execute("SELECT staging FROM jobs WHERE model_id=? AND staging!=''", (model_id,)).fetchall():
-        staging = Path(j["staging"]).resolve()                  # a paused or failed download's partial files
-        if root in staging.parents and staging.is_dir():
+        staging = owned_staging(settings, j["staging"])        # a paused or failed download's partial files
+        if staging is not None:
             remove_tree(staging)
     conn.execute("DELETE FROM jobs WHERE model_id=?", (model_id,))
     conn.execute("UPDATE events SET model_id=NULL WHERE model_id=?", (model_id,))

@@ -218,6 +218,27 @@ def staging_dir(settings: Settings, model: sqlite3.Row | None, name: str) -> Pat
     return root / "staging" / name
 
 
+def check_free_space(staging: Path, total: int, margin: int = 256 * 2**20) -> None:
+    """Refuse to start a download the disk can't hold (counting files a paused or failed try already finished)."""
+    have = sum(p.stat().st_size for p in staging.rglob("*") if p.is_file()) if staging.exists() else 0
+    need = max(0, total - have)
+    free = shutil.disk_usage(staging if staging.exists() else staging.parent).free
+    if need + margin > free:
+        raise FetchError(f"not enough free disk space: {need / 1e9:.1f} GB still to download, {free / 1e9:.1f} GB free. "
+                         "Free some space, then Try again: files already downloaded are kept")
+
+
+def owned_staging(settings: Settings, path: str | Path | None) -> Path | None:
+    """A job's staging folder, if it is inside one of the archive's locations (never anything else)."""
+    if not path:
+        return None
+    p = Path(path).resolve()
+    for root in settings.all_locations().values():
+        if Path(root).resolve() in p.parents and p.is_dir():
+            return p
+    return None
+
+
 def move_tree(src: Path, dest: Path) -> None:
     try:
         os.rename(src, dest)                            # same filesystem: atomic
@@ -474,6 +495,7 @@ def run_hf(settings: Settings, conn: sqlite3.Connection, job: sqlite3.Row, model
                          f"({library_used(conn) / 1e9:.1f} GB used + {total / 1e9:.1f} GB)")
     staging = staging_dir(settings, model, f"job{job['id']}-{sha[:12]}")
     staging.mkdir(parents=True, exist_ok=True)
+    check_free_space(staging, total)
     conn.execute("UPDATE jobs SET staging=?, total=?, updated_at=? WHERE id=?",
                  (str(staging), total, db.now(), job["id"]))
 
@@ -591,6 +613,7 @@ def run_civitai(settings: Settings, conn: sqlite3.Connection, job: sqlite3.Row, 
         raise FetchError(f"would exceed the {settings.cap_bytes / 1e9:.0f} GB cap")
     staging = staging_dir(settings, model, f"job{job['id']}-civitai-{vid}")
     staging.mkdir(parents=True, exist_ok=True)
+    check_free_space(staging, total)
     conn.execute("UPDATE jobs SET staging=?, total=?, updated_at=? WHERE id=?", (str(staging), total, db.now(), job["id"]))
 
     files = []

@@ -229,7 +229,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         http_factory = lambda: httpx.Client(headers={"User-Agent": "modellocker/1.0"},  # noqa: E731
                                             event_hooks={"request": [netguard.check_request]})
 
-    from .worker import MAX_PARALLEL, parallel, requeue_interrupted
+    from .worker import MAX_PARALLEL, parallel, requeue_interrupted, sweep_staging
     workers = [Worker(settings, api_factory, download, http_factory, default_notify(settings) if i == 0 else None, index=i)
                for i in range(MAX_PARALLEL)]
     worker = workers[0]
@@ -240,6 +240,12 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
     app.state.conn = conn
     if start_worker:
         requeue_interrupted(conn)
+        try:
+            n = sweep_staging(settings, conn)
+            if n:
+                log.info("removed %d staging folders no job can resume", n)
+        except OSError:
+            log.exception("staging sweep failed")
         for w in workers:
             w.start()
         pusher.start()
@@ -267,13 +273,17 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
 
     @app.middleware("http")
     async def same_origin_posts(request: Request, call_next):
-        # Basic auth is sent by the browser on cross-site requests too; refuse POSTs from other origins.
+        # A browser sends its cookie on cross-site requests too, so POSTs from other origins are refused.
         # Agents and scripts (no Origin/Referer) may POST to the machine endpoints; browsers always send Origin.
         if request.method == "POST":
             origin = request.headers.get("origin") or request.headers.get("referer") or ""
             host = request.headers.get("host", "")
             machine = request.url.path == "/mcp" or request.url.path.startswith(("/api/", "/v1/"))
             if (origin or not machine) and urlparse(origin).netloc != host:
+                if not origin:
+                    return JSONResponse({"error": f"{request.url.path} is a form for this app's own pages. Scripts "
+                                                  "use the API instead: POST /api/models (JSON) to add a model, or the "
+                                                  "MCP server at /mcp. See docs/agents.md."}, status_code=403)
                 return PlainTextResponse("cross-origin request refused", status_code=403)
         return await call_next(request)
 
@@ -351,6 +361,8 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
 
     def queue(kind: str, model_id: int | None, revision: str = "", revision_id: int | None = None,
               params: dict | None = None) -> int:
+        if kind == "download" and model_id is not None and revision_id is None:
+            return db.queue_download(conn, model_id, revision, params)
         return conn.execute("INSERT INTO jobs(kind, model_id, revision_id, requested_revision, params, created_at, updated_at) "
                      "VALUES (?,?,?,?,?,?,?)", (kind, model_id, revision_id, revision, json.dumps(params) if params else "",
                                                db.now(), db.now())).lastrowid
@@ -846,6 +858,8 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         m = model_or_404(model_id)
         if m["status"] != "discovered":
             raise HTTPException(400, "only discovered entries can be dismissed")
+        if conn.execute("SELECT 1 FROM revisions WHERE model_id=?", (model_id,)).fetchone():
+            raise HTTPException(400, "this model has downloaded versions: delete it from its page instead")
         db.kv_set(conn, f"dismissed:{m['key']}", db.now())
         conn.execute("DELETE FROM events WHERE model_id=?", (model_id,))
         conn.execute("DELETE FROM models WHERE id=?", (model_id,))
@@ -885,6 +899,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         if rev is None:
             raise HTTPException(404)
         conn.execute("UPDATE revisions SET pinned=1-pinned WHERE id=?", (rev_id,))
+        db.event(conn, "unpinned" if rev["pinned"] else "pinned", f"{rev['path']}", rev["model_id"])
         db.write_manifest(conn, settings.root)
         return back(f"/model/{rev['model_id']}")
 
@@ -943,10 +958,8 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
             problem = "an alias needs a name and a downloaded model"
         elif rev["quarantined"]:
             problem = "this version is quarantined (pickle files can run code when loaded): release it first"
-        elif not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
-            problem = "alias names use lowercase letters, digits, dots, dashes and underscores"
-        elif profile != "default" and machinesmod.by_name(conn, profile) is None:
-            problem = f"no machine called {profile}: add it on the Machines page first"
+        else:
+            problem = serve.alias_problem(conn, name, profile)
         if problem:
             if next == "/aliases" or re.fullmatch(r"/model/\d+", next):
                 return back(f"{next}?error={quote(problem)}")
@@ -1360,12 +1373,68 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         scores=lambda m, fit: model_bench(m, fit, benchmod.by_key(conn).get(m["key"])),
         delete_revision=agent_delete, extra=agent_extra), base_url))
 
+    def api_model(m) -> dict:
+        md = db.export_model(conn, m)
+        present = [r for r in md["revisions"] if r["status"] == "present"]
+        md.update({"repo": m["repo_id"], "url": f"/model/{m['id']}",
+                   "updates": "locked" if not m["track"] else ("auto" if m["auto_update"] else "ask"),
+                   "quarantined": bool(present) and all(r["quarantined"] for r in present),
+                   "size": sum(r["size"] or 0 for r in present)})
+        for r in md["revisions"]:
+            r["quarantined"] = bool(r["quarantined"])
+            r["file_url"] = None if r["quarantined"] or r["status"] != "present" else f"/files/{r['id']}/"
+        return md
+
+    @app.get("/api/models")
+    def api_models(repo: str = "", source: str = "", status: str = "", category: str = "", quarantined: str = ""):
+        """Archived models as JSON, filtered. repo matches case-insensitively; one repo can exist from two sources."""
+        sql, args = "SELECT * FROM models WHERE 1=1", []
+        if repo:
+            sql, args = sql + " AND lower(repo_id)=lower(?)", args + [repo.strip()]
+        if source:
+            sql, args = sql + " AND source=?", args + [source]
+        if status:
+            sql, args = sql + " AND status=?", args + [status]
+        if category:
+            sql, args = sql + " AND (category=? OR category LIKE ?)", args + [category, category.rstrip("/") + "/%"]
+        rows = [api_model(m) for m in conn.execute(sql + " ORDER BY id", args)]
+        if quarantined in ("1", "true", "0", "false"):
+            rows = [r for r in rows if r["quarantined"] == (quarantined in ("1", "true"))]
+        return {"models": rows}
+
+    @app.get("/api/models/{model_id}")
+    def api_model_one(model_id: int):
+        m = conn.execute("SELECT * FROM models WHERE id=?", (model_id,)).fetchone()
+        if m is None:
+            return JSONResponse({"error": f"no model {model_id}"}, status_code=404)
+        return api_model(m)
+
+    @app.post("/api/models")
+    async def api_models_add(request: Request):
+        """Add a model from a script: JSON only (so a web page can't send it as a form), and a key with the queue
+        scope, or a signed-in browser."""
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return JSONResponse({"error": "send JSON with Content-Type: application/json"}, status_code=415)
+        signed_in = authmod.valid_session(conn, request.cookies.get(authmod.COOKIE))
+        got = agentmod.authenticate(conn, request.headers.get("authorization"), settings.anon_scopes)
+        if not signed_in and not (got and "queue" in got[1]):
+            return JSONResponse({"error": "adding a model needs an API key with the queue scope: "
+                                          "send Authorization: Bearer ak_..."}, status_code=401 if got is None else 403)
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("send a JSON object")
+            out = agent_add(body, base_url(request))
+        except (ValueError, KeyError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({**out, "url": f"/model/{out['model_id']}"}, status_code=201)
+
     @app.get("/api/aliases")
     def api_aliases(request: Request):
         out = []
         for a in conn.execute("SELECT a.name, a.profile, a.updated_at, r.id AS rev_id, r.revision, r.path, m.key, m.name AS model, "
                               "m.category FROM aliases a JOIN revisions r ON r.id=a.revision_id JOIN models m ON m.id=r.model_id "
-                              "WHERE r.status='present' ORDER BY a.name, a.profile"):
+                              "WHERE r.status='present' AND NOT r.quarantined ORDER BY a.name, a.profile"):
             info = network_info(request, {"id": a["rev_id"]}, a["category"])
             q = "" if a["profile"] == "default" else f"?profile={quote(a['profile'])}"
             sha = conn.execute("SELECT sha256, size FROM files WHERE revision_id=? AND relpath=?",
@@ -1379,7 +1448,11 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
 
     @app.post("/alias/delete")
     def delete_alias(name: str = Form(...), profile: str = Form(...)):
+        row = conn.execute("SELECT r.model_id FROM aliases a JOIN revisions r ON r.id=a.revision_id "
+                           "WHERE a.name=? AND a.profile=?", (name, profile)).fetchone()
         conn.execute("DELETE FROM aliases WHERE name=? AND profile=?", (name, profile))
+        if row:
+            db.event(conn, "alias-removed", f"{name} [{profile}]", row["model_id"])
         db.write_manifest(conn, settings.root)
         return back("/aliases")
 

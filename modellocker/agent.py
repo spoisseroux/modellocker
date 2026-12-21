@@ -3,7 +3,8 @@
 Scopes:  read   - search, details, how to load, aliases, jobs, updates
          queue  - start downloads, verifications, pushes to Ollama
          mutate - move aliases, delete revisions (deletes need confirm = the revision's commit id)
-Requests without a key get MODELLOCKER_ANON_SCOPES (default "read"; set it empty to require keys).
+Requests without a key get MODELLOCKER_ANON_SCOPES: "read" by default, nothing once a password is set; "none"
+requires a key for everything.
 
     docker exec modellocker python -m modellocker keys create claude-code --scopes read,queue
 """
@@ -484,7 +485,7 @@ def call(ctx: Ctx, name: str, args: dict, base: str) -> Any:
         rev = _latest_rev(ctx, m)
         return {"job_id": ctx.queue("verify", m["id"], revision_id=rev["id"]), "revision": rev["revision"]}
     if name == "push_to_ollama":
-        from . import ollama, registry
+        from . import ollama
         m = _model(ctx, args.get("model"))
         target, oname = str(args.get("target") or ""), str(args.get("name") or "").strip().lower()
         if target not in ctx.settings.ollama_targets:
@@ -492,10 +493,13 @@ def call(ctx: Ctx, name: str, args: dict, base: str) -> Any:
         if not ollama.valid_name(oname):
             raise ToolError("not a valid Ollama model name")
         rev = _latest_rev(ctx, m)
-        got = registry.pick(conn, *m["repo_id"].split("/", 1), "latest")
-        if isinstance(got, str):
-            raise ToolError(got)
-        _, main, proj = got
+        from . import serve
+        have = serve.revision_files(conn, rev["id"])
+        main = serve.primary_file(m["category"], have)
+        if not main or not main.lower().endswith(".gguf") or serve.is_sharded(main):
+            raise ToolError("Ollama needs a single-file GGUF (this model's newest revision has none, "
+                            "or it is split into shards)")
+        proj = serve.projector_file(have) if args.get("projector", True) not in (False, "false", 0, "0") else None
         files = [main] + ([proj] if proj else [])
         return {"job_id": ctx.queue("ollama-push", m["id"], revision_id=rev["id"],
                                     params={"target": target, "name": oname, "files": files})}
@@ -504,8 +508,9 @@ def call(ctx: Ctx, name: str, args: dict, base: str) -> Any:
         rev = _latest_rev(ctx, m)
         alias = str(args.get("alias") or "").strip().lower()
         profile = str(args.get("profile") or "default").strip().lower()
-        if not alias:
-            raise ToolError("alias is required")
+        from . import serve
+        if problem := serve.alias_problem(conn, alias, profile):
+            raise ToolError(problem)
         conn.execute("INSERT INTO aliases(name, profile, revision_id, updated_at) VALUES (?,?,?,?) ON CONFLICT(name, "
                      "profile) DO UPDATE SET revision_id=excluded.revision_id, updated_at=excluded.updated_at",
                      (alias, profile, rev["id"], db.now()))

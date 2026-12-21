@@ -257,9 +257,7 @@ def auto_update(settings: Settings, conn: sqlite3.Connection, api: Any, http: An
                             "ORDER BY downloaded_at DESC, id DESC LIMIT 1", (m["id"],)).fetchone()
         last = conn.execute("SELECT COALESCE(MAX(id), 0) FROM revisions").fetchone()[0]
         db.kv_set(conn, tries_key, str(tries + 1))
-        conn.execute("INSERT INTO jobs(kind, model_id, requested_revision, params, created_at, updated_at) "
-                     "VALUES ('download',?,?,?,?,?)",
-                     (m["id"], upstream, json.dumps({"auto": True, "after_revision": last}), db.now(), db.now()))
+        db.queue_download(conn, m["id"], upstream, {"auto": True, "after_revision": last})
         db.event(conn, "auto-update-queued", f"{m['key']}: {have['revision'][:12]} -> {upstream[:12]}"
                  + (f", {_gb(need)} to download" if need is not None else ""), m["id"])
         out["auto-update-queued"].append(m["key"])

@@ -289,6 +289,25 @@ def revision_manifest(conn: sqlite3.Connection, rev_id: int) -> dict:
                       for f in conn.execute("SELECT * FROM files WHERE revision_id=? ORDER BY relpath", (rev_id,))]}
 
 
+def queue_download(conn: sqlite3.Connection, model_id: int, revision: str = "", params: dict | None = None) -> int:
+    """Queue a model's download once. A download already waiting or running is reused; a failed one for the same
+    revision is queued again, so it keeps its staging folder and continues from the files it finished."""
+    with tx(conn):
+        busy = conn.execute("SELECT id FROM jobs WHERE model_id=? AND kind='download' AND status IN "
+                            "('queued','running','paused') ORDER BY id LIMIT 1", (model_id,)).fetchone()
+        if busy:
+            return busy["id"]
+        failed = conn.execute("SELECT id FROM jobs WHERE model_id=? AND kind='download' AND status='failed' "
+                              "AND requested_revision=? ORDER BY id DESC LIMIT 1", (model_id, revision)).fetchone()
+        if failed:
+            conn.execute("UPDATE jobs SET status='queued', message='', control='', params=?, updated_at=? WHERE id=?",
+                         (json.dumps(params) if params else "", now(), failed["id"]))
+            return failed["id"]
+        return conn.execute("INSERT INTO jobs(kind, model_id, requested_revision, params, created_at, updated_at) "
+                            "VALUES ('download',?,?,?,?,?)",
+                            (model_id, revision, json.dumps(params) if params else "", now(), now())).lastrowid
+
+
 @contextlib.contextmanager
 def tx(conn: sqlite3.Connection):
     """One write transaction on an autocommit connection. Nested use joins the outer transaction."""
@@ -330,21 +349,26 @@ def kv_set(conn: sqlite3.Connection, k: str, v: str) -> None:
     conn.execute("INSERT INTO kv(k, v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
 
 
+def export_model(conn: sqlite3.Connection, m: sqlite3.Row) -> dict:
+    """One model as it appears in the export (and /api/models): its row, revisions with files, and scores."""
+    md = dict(m)
+    md["revisions"] = []
+    for r in conn.execute("SELECT * FROM revisions WHERE model_id=? ORDER BY downloaded_at", (m["id"],)):
+        rd = dict(r)
+        rd["files"] = [dict(f) for f in conn.execute(
+            "SELECT relpath, size, sha256, upstream_check FROM files WHERE revision_id=? ORDER BY relpath", (r["id"],))]
+        md["revisions"].append(rd)
+    md["benchmarks"] = [dict(b) for b in conn.execute(
+        "SELECT name, value, source, url, self_reported, basis FROM benchmarks WHERE model_key=? ORDER BY id",
+        (m["key"],))]
+    return md
+
+
 def export(conn: sqlite3.Connection) -> dict:
     """Everything in the registry as plain JSON (the portable manifest)."""
     out = {"exported_at": now(), "models": []}
     for m in conn.execute("SELECT * FROM models ORDER BY category, name"):
-        md = dict(m)
-        md["revisions"] = []
-        for r in conn.execute("SELECT * FROM revisions WHERE model_id=? ORDER BY downloaded_at", (m["id"],)):
-            rd = dict(r)
-            rd["files"] = [dict(f) for f in conn.execute(
-                "SELECT relpath, size, sha256, upstream_check FROM files WHERE revision_id=? ORDER BY relpath", (r["id"],))]
-            md["revisions"].append(rd)
-        md["benchmarks"] = [dict(b) for b in conn.execute(
-            "SELECT name, value, source, url, self_reported, basis FROM benchmarks WHERE model_key=? ORDER BY id",
-            (m["key"],))]
-        out["models"].append(md)
+        out["models"].append(export_model(conn, m))
     out["collections"] = [{"slug": c["slug"], "name": c["name"], "notes": c["notes"], "models": [r[0] for r in conn.execute(
         "SELECT m.key FROM collection_models cm JOIN models m ON m.id=cm.model_id WHERE cm.collection_id=? ORDER BY m.key",
         (c["id"],))]} for c in conn.execute("SELECT * FROM collections ORDER BY name")]

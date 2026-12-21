@@ -41,6 +41,19 @@ def is_sharded(path: str) -> bool:
     return bool(ANY_SHARD.search(path))
 
 
+def alias_problem(conn, name: str, profile: str) -> str:
+    """What is wrong with an alias name and profile, or "" (shared by the web form and the MCP tool)."""
+    import re
+    from . import machines
+    if not name:
+        return "an alias needs a name"
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", name):
+        return "alias names use lowercase letters, digits, dots, dashes and underscores"
+    if profile != "default" and machines.by_name(conn, profile) is None:
+        return f"no machine called {profile}: add it on the Machines page first"
+    return ""
+
+
 def resolve_alias(conn, name: str, profile: str = "default"):
     return conn.execute(
         "SELECT r.*, m.category, m.name AS model_name, m.key AS model_key FROM aliases a "

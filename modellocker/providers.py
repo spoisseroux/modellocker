@@ -16,7 +16,8 @@ from urllib.parse import quote, urlparse
 
 from . import db
 from .config import Settings
-from .fetch import (FetchError, IntegrityError, PICKLE_EXT, Stopped, StopCheck, commit_snapshot, is_weight,
+from .fetch import (FetchError, IntegrityError, PICKLE_EXT, Stopped, StopCheck, check_free_space, commit_snapshot, is_weight,
+                    remove_tree,
                     library_used, parse_patterns, safe_relpath, sha256_file, staging_dir, SMALL_FILE_LIMIT)
 
 MODELSCOPE = "https://modelscope.cn/api/v1/models"
@@ -75,6 +76,7 @@ def _begin(settings: Settings, conn, job, model, total: int, name: str):
                          f"({library_used(conn) / 1e9:.1f} GB used + {total / 1e9:.1f} GB)")
     staging = staging_dir(settings, model, f"job{job['id']}-{name}")
     staging.mkdir(parents=True, exist_ok=True)
+    check_free_space(staging, total)
     conn.execute("UPDATE jobs SET staging=?, total=?, updated_at=? WHERE id=?", (str(staging), total, db.now(), job["id"]))
     return staging
 
@@ -234,6 +236,7 @@ def run_url(settings: Settings, conn: sqlite3.Connection, job, model, http: Any,
     stream_to(http, url, path, stop=stop)
     digest = _check(path, expected, fname)
     if _already(conn, model, digest):
+        remove_tree(staging)
         return f"already archived at {digest[:12]} (the file did not change)"
     files = [{"relpath": fname, "size": path.stat().st_size, "sha256": digest,
               "upstream_check": "url-sha256" if expected else "none"}]
