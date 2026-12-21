@@ -1,13 +1,12 @@
 """Retention. Only suggests; deleting needs an explicit confirmation from the UI."""
 from __future__ import annotations
 
-import shutil
 import sqlite3
 from pathlib import Path
 
 from . import db
 from .config import Settings
-from .fetch import make_writable, FetchError
+from .fetch import remove_tree, FetchError
 
 PROTECTED_UPSTREAM = ("removed", "gated", "disabled")
 
@@ -53,8 +52,7 @@ def delete_revision(settings: Settings, conn: sqlite3.Connection, revision_id: i
     if settings.loc_root(rev["location"]).resolve() not in path.parents:
         raise FetchError("revision path escapes the library root")
     if path.exists():
-        make_writable(path)
-        shutil.rmtree(path)
+        remove_tree(path)
     conn.execute("UPDATE revisions SET status='deleted' WHERE id=?", (revision_id,))
     db.event(conn, "deleted", f"{rev['key']}@{rev['revision']} ({rev['size'] / 1e9:.2f} GB freed)", rev["model_id"])
     return "deleted"
@@ -86,8 +84,7 @@ def delete_model(settings: Settings, conn: sqlite3.Connection, model_id: int) ->
         if settings.loc_root(rev["location"]).resolve() not in path.parents:
             raise FetchError("revision path escapes the library root")
         if path.exists():
-            make_writable(path)
-            shutil.rmtree(path)
+            remove_tree(path)
         try:
             path.parent.rmdir()                                  # the model's own folder, once it holds nothing
         except OSError:
@@ -103,8 +100,7 @@ def delete_model(settings: Settings, conn: sqlite3.Connection, model_id: int) ->
     for j in conn.execute("SELECT staging FROM jobs WHERE model_id=? AND staging!=''", (model_id,)).fetchall():
         staging = Path(j["staging"]).resolve()                  # a paused or failed download's partial files
         if root in staging.parents and staging.is_dir():
-            make_writable(staging)
-            shutil.rmtree(staging, ignore_errors=True)
+            remove_tree(staging)
     conn.execute("DELETE FROM jobs WHERE model_id=?", (model_id,))
     conn.execute("UPDATE events SET model_id=NULL WHERE model_id=?", (model_id,))
     conn.execute("DELETE FROM models WHERE id=?", (model_id,))

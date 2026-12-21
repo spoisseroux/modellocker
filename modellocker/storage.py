@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 
 from . import db
 from .config import Settings
-from .fetch import FetchError, make_readonly, make_writable, sha256_file
+from .fetch import FetchError, make_readonly, remove_tree, sha256_file
 
 
 def usage_by_location(settings: Settings, conn) -> list[dict]:
@@ -62,26 +62,28 @@ def move_revision(settings: Settings, conn, rev_id: int, location: str) -> str:
         raise FetchError(f"{dest} already exists")
     tmp = dest_root / "staging" / f"move-{rev_id}"
     if tmp.exists():
-        make_writable(tmp)
-        shutil.rmtree(tmp)
+        remove_tree(tmp)
     tmp.mkdir(parents=True)
     for f in _files(conn, rev_id):
         target = tmp / f["relpath"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src / f["relpath"], target)
         if sha256_file(target) != f["sha256"]:
-            make_writable(tmp)
-            shutil.rmtree(tmp)
+            remove_tree(tmp)
             raise FetchError(f"{f['relpath']}: copy does not match its SHA-256; the original stays where it is")
-    manifest = src / "modellocker-manifest.json"
-    if manifest.exists():
-        shutil.copyfile(manifest, tmp / manifest.name)
+    copied = False
+    for name in ("modellocker-manifest.json", "ai-library-manifest.json"):     # older revisions carry the old name
+        if (src / name).exists():
+            shutil.copyfile(src / name, tmp / name)
+            copied = True
+    if not copied:
+        (tmp / "modellocker-manifest.json").write_text(json.dumps(db.revision_manifest(conn, rev_id), indent=2),
+                                                       encoding="utf-8")
     dest.parent.mkdir(parents=True, exist_ok=True)
     os.rename(tmp, dest)
     make_readonly(dest)
     conn.execute("UPDATE revisions SET location=? WHERE id=?", ("" if location == "main" else location, rev_id))
-    make_writable(src)
-    shutil.rmtree(src)
+    remove_tree(src)
     db.event(conn, "moved", f"{rev['key']}@{rev['revision'][:12]}: {current} -> {location}", rev["model_id"])
     return f"moved to {location} ({rev['size'] / 1e9:.2f} GB, every file re-hashed)"
 
@@ -146,8 +148,7 @@ def backup_revision(settings: Settings, conn, rev_id: int) -> str:
         store.upload(src / f["relpath"], rel, f["sha256"])
         sent += 1
         total += f["size"]
-    manifest = {"model": rev["key"], "revision": rev["revision"], "path": rev["path"],
-                "files": [{"relpath": f["relpath"], "size": f["size"], "sha256": f["sha256"]} for f in _files(conn, rev_id)]}
+    manifest = {**db.revision_manifest(conn, rev_id), "path": rev["path"]}
     tmp = settings.root / "staging" / f"backup-{rev_id}.json"
     tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     store.upload(tmp, f"{rev['path']}/modellocker-manifest.json", sha256_file(tmp))
@@ -167,18 +168,17 @@ def restore_revision(settings: Settings, conn, rev_id: int) -> str:
     dest = settings.rev_dir(rev)
     tmp = settings.loc_root(rev["location"]) / "staging" / f"restore-{rev_id}"
     if tmp.exists():
-        make_writable(tmp)
-        shutil.rmtree(tmp)
+        remove_tree(tmp)
     for f in _files(conn, rev_id):
         target = tmp / f["relpath"]
         store.download(f"{rev['path']}/{f['relpath']}", target)
         if sha256_file(target) != f["sha256"]:
-            make_writable(tmp)
-            shutil.rmtree(tmp)
+            remove_tree(tmp)
             raise FetchError(f"{f['relpath']}: the off-site copy does not match its SHA-256")
+    # the folder's manifest is what `rebuild` reads: write it from the registry (S3 only kept a copy of it)
+    (tmp / "modellocker-manifest.json").write_text(json.dumps(db.revision_manifest(conn, rev_id), indent=2), encoding="utf-8")
     if dest.exists():
-        make_writable(dest)
-        shutil.rmtree(dest)
+        remove_tree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     os.rename(tmp, dest)
     make_readonly(dest)

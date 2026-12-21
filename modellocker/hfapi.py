@@ -49,7 +49,7 @@ def router(conn: Any, settings: Any) -> APIRouter:
             if SHA.match(revision.lower()):   # clients re-ask by the commit they got from model_info
                 row = conn.execute(
                     "SELECT r.*, m.category FROM aliases a JOIN revisions r ON r.id=a.revision_id "
-                    "JOIN models m ON m.id=r.model_id WHERE a.name=? AND r.revision LIKE ? AND r.status='present' "
+                    "JOIN models m ON m.id=r.model_id WHERE a.name=? AND r.revision LIKE ? AND r.status='present' AND NOT r.quarantined "
                     "LIMIT 1", (alias.lower(), revision.lower() + "%")).fetchone()
             if row is None:
                 profile = "default" if revision.lower() in LATEST else revision
@@ -61,7 +61,7 @@ def router(conn: Any, settings: Any) -> APIRouter:
             conn.execute("SELECT * FROM models WHERE lower(repo_id)=lower(?)", (repo_id,)).fetchone()
         if model is None:
             raise _not_found("repo")
-        base = ("SELECT r.*, ? AS category FROM revisions r WHERE r.model_id=? AND r.status='present'", )
+        base = ("SELECT r.*, ? AS category FROM revisions r WHERE r.model_id=? AND r.status='present' AND NOT r.quarantined", )
         if revision.lower() in LATEST:
             row = conn.execute(base[0] + " ORDER BY r.downloaded_at DESC, r.id DESC LIMIT 1",
                                (model["category"], model["id"])).fetchone()

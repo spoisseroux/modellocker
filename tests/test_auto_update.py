@@ -141,7 +141,7 @@ def test_only_sources_with_exact_revisions_and_readding_keeps_the_choice(client)
     mid = archive(s, conn, api)
     c.post(f"/model/{mid}/updates", data={"mode": "auto"}, headers=H)
     c.post("/add", data={"source": "org/Model-GGUF", "category": "llm/general", "updates": "ask",
-                         "include": "*Q8_0*"}, headers=H)                # another quant of a model you have
+                         "include_patterns": "*Q8_0*"}, headers=H)                # another quant of a model you have
     assert conn.execute("SELECT auto_update FROM models WHERE id=?", (mid,)).fetchone()[0] == 1
     conn.execute("UPDATE models SET source='url' WHERE id=?", (mid,))
     assert c.post(f"/model/{mid}/updates", data={"mode": "auto"}, headers=H).status_code == 422

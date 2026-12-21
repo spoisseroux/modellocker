@@ -41,7 +41,7 @@
   <section class="panel">
     <h3>Add <code>{{ source }}</code></h3>
     <label>Category
-      <select name="category" required>{% for c in CATEGORIES %}<option {{ 'selected' if c == category }}>{{ c }}</option>{% endfor %}</select>
+      <select name="category" required>{% for c in CATEGORIES %}<option value="{{ c }}" {{ 'selected' if c == category }}>{{ c }}</option>{% endfor %}</select>
     </label>
     <label>Notes <textarea name="notes" rows="2" placeholder="Why it's here, what it's good at"></textarea></label>
     <details class="more"><summary>More options</summary>

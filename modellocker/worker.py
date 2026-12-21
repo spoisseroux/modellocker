@@ -75,20 +75,23 @@ def run_job(settings: Settings, conn, job, api: Any, download: Callable, http: A
             msg = importer.run_import(settings, conn, job, http)
         elif job["kind"] == "ollama-push":
             msg = run_ollama_push(settings, conn, job, http)
+        elif job["kind"] in ("release", "quarantine"):
+            from . import quarantine
+            msg = quarantine.set_quarantine(settings, conn, job["revision_id"], job["kind"] == "release", job["id"])
         else:
             raise fetch.FetchError(f"unknown job kind {job['kind']}")
         conn.execute("UPDATE jobs SET status='done', message=?, control='', updated_at=? WHERE id=?", (msg, db.now(), job["id"]))
         params = json.loads(job["params"] or "{}")
         if job["kind"] == "download" and params.get("auto"):
             # only a revision this job archived (every file verified) counts as an update
-            new = conn.execute("SELECT revision, status FROM revisions WHERE model_id=? AND id>? "
+            new = conn.execute("SELECT revision, status, quarantined FROM revisions WHERE model_id=? AND id>? "
                                "ORDER BY id DESC LIMIT 1", (job["model_id"], params.get("after_revision", 0))).fetchone()
             key = conn.execute("SELECT key FROM models WHERE id=?", (job["model_id"],)).fetchone()["key"]
-            if new and new["status"] == "present":
+            if new and new["status"] == "present" and not new["quarantined"]:
                 db.event(conn, "auto-updated", f"{key} to {new['revision'][:12]}", job["model_id"])
             elif new:
                 db.event(conn, "auto-update-skipped", f"{key}: the new revision {new['revision'][:12]} went to "
-                         f"quarantine ({new['status']}); open the model to see why", job["model_id"])
+                         f"quarantine (its only weights are pickle files); open the model to review and release it", job["model_id"])
             else:
                 db.event(conn, "auto-update-skipped", f"{key}: nothing new to download ({msg})", job["model_id"])
         if job["kind"] in ("download", "import") and settings.s3_auto and settings.s3_url:

@@ -1,6 +1,7 @@
 """SQLite registry. Lives on the Docker VM's local disk (SQLite over NFS corrupts)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -276,6 +277,44 @@ def redact_text(text: str) -> str:
     # A sha256 is also 64 hex characters, so only hide long hex next to the word token/key.
     text = re.sub(r"\b(hf_[A-Za-z0-9]{20,}|ak_[A-Za-z0-9_-]{16,})", HIDDEN, text or "")
     return re.sub(r"(?i)((?:token|key|secret)[\"':= ]+)[A-Za-z0-9_-]{24,}", r"\1" + HIDDEN, text)
+
+
+def revision_manifest(conn: sqlite3.Connection, rev_id: int) -> dict:
+    """The modellocker-manifest.json a revision folder carries, rebuilt from the registry (what `rebuild` reads)."""
+    r = conn.execute("SELECT r.*, m.key, m.source, m.repo_id FROM revisions r JOIN models m ON m.id=r.model_id "
+                     "WHERE r.id=?", (rev_id,)).fetchone()
+    return {"model": r["key"], "source": r["source"], "repo_id": r["repo_id"], "revision": r["revision"],
+            "license": r["license"] or "", "quarantined": bool(r["quarantined"]), "downloaded_at": r["downloaded_at"],
+            "files": [{"relpath": f["relpath"], "size": f["size"], "sha256": f["sha256"], "upstream_check": f["upstream_check"]}
+                      for f in conn.execute("SELECT * FROM files WHERE revision_id=? ORDER BY relpath", (rev_id,))]}
+
+
+@contextlib.contextmanager
+def tx(conn: sqlite3.Connection):
+    """One write transaction on an autocommit connection. Nested use joins the outer transaction."""
+    if conn.in_transaction:
+        yield conn
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
+def model_status_from_revisions(conn: sqlite3.Connection, model_id: int, current: str) -> str:
+    """The model-wide status that follows from its revisions: quarantined only while every present revision is."""
+    safe = conn.execute("SELECT 1 FROM revisions WHERE model_id=? AND status='present' AND NOT quarantined",
+                        (model_id,)).fetchone()
+    held = conn.execute("SELECT 1 FROM revisions WHERE model_id=? AND status='present' AND quarantined",
+                        (model_id,)).fetchone()
+    if safe:
+        return "active" if current in ("discovered", "approved", "downloading", "quarantined") else current
+    if held:
+        return "quarantined"
+    return "approved" if current == "quarantined" else current
 
 
 def event(conn: sqlite3.Connection, kind: str, detail: str, model_id: int | None = None) -> None:

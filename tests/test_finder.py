@@ -67,7 +67,7 @@ def test_search_every_source(tmp_path):
     r = c.get("/add?q=Qwen/Qwen3-8B-GGUF", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/explore/Qwen/Qwen3-8B-GGUF"
     form = c.get("/add?source=Qwen/Qwen3-8B-GGUF").text
-    assert 'name="source" value="Qwen/Qwen3-8B-GGUF"' in form and "<option selected>llm/general" in form
+    assert 'name="source" value="Qwen/Qwen3-8B-GGUF"' in form and '<option value="llm/general" selected>llm/general' in form
 
 
 def test_ollama_falls_back_to_the_registry(tmp_path):

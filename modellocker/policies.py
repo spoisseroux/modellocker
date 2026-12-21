@@ -46,13 +46,13 @@ def score(conn, model_key: str, metric: str) -> float | None:
 
 
 def _ready(conn, rev, soak_hours: float, now: datetime) -> bool:
-    if rev["status"] != "present" or _ts(rev["downloaded_at"]) > now - timedelta(hours=soak_hours):
+    if rev["status"] != "present" or rev["quarantined"] or _ts(rev["downloaded_at"]) > now - timedelta(hours=soak_hours):
         return False
     return not conn.execute("SELECT 1 FROM files WHERE revision_id=? AND (sha256 IS NULL OR sha256='')", (rev["id"],)).fetchone()
 
 
 def _newest_ready(conn, model_id: int, soak: float, now: datetime):
-    for r in conn.execute("SELECT * FROM revisions WHERE model_id=? AND status='present' ORDER BY downloaded_at DESC, id DESC",
+    for r in conn.execute("SELECT * FROM revisions WHERE model_id=? AND status='present' AND NOT quarantined ORDER BY downloaded_at DESC, id DESC",
                           (model_id,)):
         if _ready(conn, r, soak, now):
             return r
@@ -154,7 +154,7 @@ def rollback(conn, settings: Settings, name: str, profile: str) -> str:
     p = conn.execute("SELECT * FROM alias_policies WHERE name=? AND profile=?", (name, profile)).fetchone()
     if p is None or not p["previous_revision_id"]:
         raise ValueError("nothing to roll back to")
-    rev = conn.execute("SELECT * FROM revisions WHERE id=? AND status='present'", (p["previous_revision_id"],)).fetchone()
+    rev = conn.execute("SELECT * FROM revisions WHERE id=? AND status='present' AND NOT quarantined", (p["previous_revision_id"],)).fetchone()
     if rev is None:
         raise ValueError("the previous revision is no longer present")
     conn.execute("UPDATE aliases SET revision_id=?, updated_at=? WHERE name=? AND profile=?", (rev["id"], db.now(), name, profile))

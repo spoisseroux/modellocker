@@ -151,7 +151,7 @@ def pick(conn, ns: str, name: str, tag: str) -> tuple[Any, str, str | None] | st
     elif ns.lower() == "ollama":                  # archived from the Ollama library: ollama/<name>:<tag>
         rev = conn.execute(
             "SELECT r.*, m.category FROM models m JOIN revisions r ON r.model_id=m.id WHERE m.source='ollama' "
-            "AND lower(m.repo_id)=lower(?) AND r.status='present' ORDER BY r.downloaded_at DESC, r.id DESC LIMIT 1",
+            "AND lower(m.repo_id)=lower(?) AND r.status='present' AND NOT r.quarantined ORDER BY r.downloaded_at DESC, r.id DESC LIMIT 1",
             (f"library/{name}:{'latest' if tag in LATEST else tag}",)).fetchone()
         if rev is None:
             return f"{name}:{tag} from the Ollama library is not in this archive"
@@ -159,7 +159,7 @@ def pick(conn, ns: str, name: str, tag: str) -> tuple[Any, str, str | None] | st
     else:
         rev = conn.execute(
             "SELECT r.*, m.category FROM models m JOIN revisions r ON r.model_id=m.id WHERE lower(m.repo_id)=lower(?) "
-            "AND r.status='present' ORDER BY r.downloaded_at DESC, r.id DESC LIMIT 1", (f"{ns}/{name}",)).fetchone()
+            "AND r.status='present' AND NOT r.quarantined ORDER BY r.downloaded_at DESC, r.id DESC LIMIT 1", (f"{ns}/{name}",)).fetchone()
         if rev is None:
             return f"{ns}/{name} is not in this archive"
         quant = "" if tag in LATEST else tag
@@ -215,7 +215,7 @@ def router(conn: Any, settings: Any) -> APIRouter:
             return FileResponse(path, media_type="application/octet-stream",
                                 headers={"Docker-Content-Digest": digest, "Location": request.url.path})
         row = conn.execute("SELECT f.relpath, r.path, r.location, r.id AS rev_id FROM files f JOIN revisions r ON r.id=f.revision_id "
-                           "WHERE f.sha256=? AND r.status='present' LIMIT 1", (digest[7:],)).fetchone()
+                           "WHERE f.sha256=? AND r.status='present' AND NOT r.quarantined LIMIT 1", (digest[7:],)).fetchone()
         if row is None:
             return _err("BLOB_UNKNOWN", "blob not in this archive")
         base = settings.rev_dir(row).resolve()

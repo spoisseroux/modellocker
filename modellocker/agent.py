@@ -153,6 +153,14 @@ TOOLS: list[dict] = [
                     "`confirm` must equal that revision's commit id (from model_details).",
      "inputSchema": {"type": "object", "required": ["revision_id", "confirm"], "properties": {
          "revision_id": _s("integer", "Revision id from model_details"), "confirm": _s("string", "The revision's commit id")}}},
+    {"name": "release_quarantine", "scope": "mutate", "destructive": True,
+     "description": "Release a quarantined revision (its only weights are pickle files, which can run code when loaded) "
+                    "into models/ so it is served, or with release=false quarantine a revision again. Only do this when "
+                    "the user has asked for it. Queues a job; local paths change, network URLs don't. "
+                    "`confirm` must equal that revision's commit id (from model_details).",
+     "inputSchema": {"type": "object", "required": ["revision_id", "confirm"], "properties": {
+         "revision_id": _s("integer", "Revision id from model_details"), "confirm": _s("string", "The revision's commit id"),
+         "release": _s("boolean", "true (default) releases; false quarantines again")}}},
 ]
 TOOLS += [
     {"name": "search_huggingface", "scope": "read", "readOnly": True,
@@ -316,9 +324,13 @@ def _model(ctx: Ctx, ref: Any):
 
 
 def _latest_rev(ctx: Ctx, m):
-    rev = ctx.conn.execute("SELECT * FROM revisions WHERE model_id=? AND status='present' "
+    rev = ctx.conn.execute("SELECT * FROM revisions WHERE model_id=? AND status='present' AND NOT quarantined "
                            "ORDER BY downloaded_at DESC, id DESC LIMIT 1", (m["id"],)).fetchone()
     if rev is None:
+        if ctx.conn.execute("SELECT 1 FROM revisions WHERE model_id=? AND status='present' AND quarantined",
+                            (m["id"],)).fetchone():
+            raise ToolError(f"{m['repo_id']} has only a quarantined revision (pickle files can run code when "
+                            "loaded); a person must release it on its model page, or call release_quarantine")
         raise ToolError(f"{m['repo_id']} has no downloaded revision yet")
     return rev
 
@@ -336,6 +348,7 @@ def _summary(ctx: Ctx, m, runner=None) -> dict:
                     "speed": fit.get("speed") or ""},
             "scores": sc.get("summary") or None, "aliases": aliases,
             "upstream": m["upstream_state"] or None, "locked": not m["track"],
+            "quarantined": m["status"] == "quarantined",
             "updates": "locked" if not m["track"] else ("auto" if m["auto_update"] else "ask")}
 
 
@@ -376,6 +389,8 @@ def call(ctx: Ctx, name: str, args: dict, base: str) -> Any:
             files = [{"path": f["relpath"], "size": f["size"], "sha256": f["sha256"]} for f in
                      conn.execute("SELECT * FROM files WHERE revision_id=? ORDER BY relpath", (r["id"],))]
             out["revisions"].append({"id": r["id"], "revision": r["revision"], "status": r["status"],
+                                     "quarantined": bool(r["quarantined"]), "path": r["path"],
+                                     "location": r["location"] or "main",
                                      "pinned": bool(r["pinned"]), "downloaded_at": r["downloaded_at"], "files": files})
         return out
     if name == "how_to_use":
@@ -503,6 +518,18 @@ def call(ctx: Ctx, name: str, args: dict, base: str) -> Any:
         except Exception as exc:
             raise ToolError(str(exc)) from exc
         return {"deleted": int(args["revision_id"])}
+    if name == "release_quarantine":
+        rev = conn.execute("SELECT * FROM revisions WHERE id=?", (int(args.get("revision_id") or 0),)).fetchone()
+        release = args.get("release", True) not in (False, "false", 0, "0")
+        if rev is None or rev["status"] != "present":
+            raise ToolError("no downloaded revision with that id (see model_details)")
+        if str(args.get("confirm") or "") != rev["revision"]:
+            raise ToolError("confirm must equal the revision's commit id")
+        if bool(rev["quarantined"]) != release:
+            raise ToolError("that revision is not quarantined" if release else "that revision is already quarantined")
+        job = ctx.queue("release" if release else "quarantine", rev["model_id"], revision_id=rev["id"])
+        return {"job": job, "revision_id": rev["id"], "action": "release" if release else "quarantine",
+                "note": "track it with job_status; local paths change when it finishes"}
     if name in ctx.extra:
         try:
             return ctx.extra[name](args, base)

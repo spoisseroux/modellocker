@@ -17,6 +17,9 @@ STATUSES = [
     "discovered", "approved", "downloading", "quarantined", "testing",
     "active", "retained", "archived", "prune-candidate",
 ]
+# Set by the archive itself (downloads, quarantine, Discovered), never chosen in the edit form.
+SYSTEM_STATUSES = ("discovered", "downloading", "quarantined")
+PRIORITIES = ("low", "normal", "high", "critical")
 
 _STARTER = [Path(__file__).resolve().parent.parent / "seed" / "starter-list.verified.json",   # a source checkout
             Path("/app/seed/starter-list.verified.json")]                                    # the container image

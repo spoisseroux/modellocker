@@ -43,12 +43,12 @@ def catalog(conn) -> list[dict]:
     out, seen = [], set()
     for a in conn.execute("SELECT a.name, a.profile, r.id AS rev_id, m.repo_id, m.category, m.publisher FROM aliases a "
                           "JOIN revisions r ON r.id=a.revision_id JOIN models m ON m.id=r.model_id "
-                          "WHERE r.status='present' AND (m.category LIKE 'llm%' OR m.category IN ('embeddings','rerankers')) "
+                          "WHERE r.status='present' AND NOT r.quarantined AND (m.category LIKE 'llm%' OR m.category IN ('embeddings','rerankers')) "
                           "ORDER BY a.name, a.profile"):
         name = a["name"] if a["profile"] == "default" else f"{a['name']}@{a['profile']}"
         out.append({"id": name, "repo": a["repo_id"], "rev_id": a["rev_id"], "category": a["category"],
                     "owned_by": a["publisher"] or "modellocker", "alias": True})
-    for m in conn.execute("SELECT m.*, (SELECT r.id FROM revisions r WHERE r.model_id=m.id AND r.status='present' "
+    for m in conn.execute("SELECT m.*, (SELECT r.id FROM revisions r WHERE r.model_id=m.id AND r.status='present' AND NOT r.quarantined "
                           "ORDER BY r.downloaded_at DESC, r.id DESC LIMIT 1) AS rev_id FROM models m "
                           "WHERE (m.category LIKE 'llm%' OR m.category IN ('embeddings','rerankers')) "
                           "AND m.status!='discovered' ORDER BY m.repo_id"):

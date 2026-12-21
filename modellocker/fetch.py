@@ -174,6 +174,21 @@ def make_readonly(path: Path) -> None:
         os.chmod(dirpath, 0o555)
 
 
+def remove_tree(path: Path) -> None:
+    """Delete a revision folder without making its files writable first. Unchanged files are hard-linked between
+    revisions, so chmod on a file here would also make the newer revision's copy writable. Unlinking only needs
+    write access to the folders (on Windows a read-only file is made writable just before it is removed)."""
+    if not path.exists():
+        return
+    for dirpath, dirs, files in os.walk(path):
+        os.chmod(dirpath, 0o755)
+
+    def retry(func, p, *_):
+        os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+        func(p)
+    shutil.rmtree(path, onerror=retry)
+
+
 def make_writable(path: Path) -> None:
     for dirpath, dirs, files in os.walk(path):
         os.chmod(dirpath, 0o755)
@@ -215,12 +230,22 @@ def move_tree(src: Path, dest: Path) -> None:
 
 def commit_snapshot(settings: Settings, conn: sqlite3.Connection, model: sqlite3.Row, revision: str,
                     staging: Path, files: list[dict], license_text: str, quarantine: bool,
-                    manifest_extra: dict) -> int:
+                    manifest_extra: dict, replace: bool = False) -> int:
+    """Move a verified staging folder into place and record it, as one step: the registry rows are written in a
+    transaction that only commits once the folder is in place, so a crash never leaves a revision without its files.
+
+    A revision downloaded again (it was deleted, or verify found it corrupt) reuses its registry row, so aliases and
+    links to it keep working. replace=True swaps a present revision for a fuller copy of the same commit (another
+    quant added to a model); its unchanged files were hard-linked into staging, so nothing is downloaded twice."""
     base = "quarantine" if quarantine else "models"
     rel = f"{base}/{model['category']}/{model_folder(model)}/{slug(revision)}"
     location = model_location(settings, model)
     dest = settings.loc_root(location) / rel
-    if dest.exists():
+    existing = conn.execute("SELECT * FROM revisions WHERE model_id=? AND revision=?", (model["id"], revision)).fetchone()
+    if existing is not None and existing["status"] == "present" and not replace:
+        raise FetchError(f"revision {revision[:12]} is already archived")
+    old_dir = settings.rev_dir(existing) if existing is not None else None
+    if dest.exists() and dest != old_dir:
         raise FetchError(f"refusing to overwrite existing revision directory {rel}")
     manifest = {
         "model": model["key"], "source": model["source"], "repo_id": model["repo_id"],
@@ -229,24 +254,46 @@ def commit_snapshot(settings: Settings, conn: sqlite3.Connection, model: sqlite3
     }
     (staging / "modellocker-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    move_tree(staging, dest)
-    make_readonly(dest)
+    aside = None
     size = sum(f["size"] for f in files)
-    cur = conn.execute(
-        "INSERT INTO revisions(model_id, revision, path, size, license, quarantined, downloaded_at, last_verified, location) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
-        (model["id"], revision, rel, size, license_text, int(quarantine), db.now(), db.now(),
-         "" if location == "main" else location))
-    rev_id = cur.lastrowid
-    conn.executemany(
-        "INSERT INTO files(revision_id, relpath, size, sha256, upstream_check) VALUES (?,?,?,?,?)",
-        [(rev_id, f["relpath"], f["size"], f["sha256"], f["upstream_check"]) for f in files])
-    new_status = "quarantined" if quarantine else ("active" if model["status"] in ("discovered", "approved", "downloading", "quarantined") else model["status"])
-    conn.execute("UPDATE models SET status=?, license=CASE WHEN license='' THEN ? ELSE license END, "
-                 "upstream_sha=?, upstream_state='ok', upstream_license=? WHERE id=?",
-                 (new_status, license_text, revision, license_text, model["id"]))
-    db.event(conn, "archived" if not quarantine else "quarantined",
-             f"{model['key']}@{revision} ({size / 1e9:.2f} GB, {len(files)} files) -> {rel}", model["id"])
+    loc_value = "" if location == "main" else location
+    with db.tx(conn):
+        if existing is not None:
+            rev_id = existing["id"]
+            conn.execute("UPDATE revisions SET path=?, size=?, license=?, quarantined=?, status='present', downloaded_at=?, "
+                         "last_verified=?, location=? WHERE id=?",
+                         (rel, size, license_text, int(quarantine), db.now(), db.now(), loc_value, rev_id))
+            conn.execute("DELETE FROM files WHERE revision_id=?", (rev_id,))
+        else:
+            rev_id = conn.execute(
+                "INSERT INTO revisions(model_id, revision, path, size, license, quarantined, downloaded_at, last_verified, location) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (model["id"], revision, rel, size, license_text, int(quarantine), db.now(), db.now(), loc_value)).lastrowid
+        conn.executemany(
+            "INSERT INTO files(revision_id, relpath, size, sha256, upstream_check) VALUES (?,?,?,?,?)",
+            [(rev_id, f["relpath"], f["size"], f["sha256"], f["upstream_check"]) for f in files])
+        new_status = db.model_status_from_revisions(conn, model["id"], model["status"])
+        conn.execute("UPDATE models SET status=?, license=CASE WHEN license='' THEN ? ELSE license END, "
+                     "upstream_sha=?, upstream_state='ok', upstream_license=? WHERE id=?",
+                     (new_status, license_text, revision, license_text, model["id"]))
+        verb = ("quarantined" if quarantine else
+                "updated" if existing is not None and existing["status"] == "present" else
+                "re-archived" if existing is not None else "archived")
+        db.event(conn, verb, f"{model['key']}@{revision} ({size / 1e9:.2f} GB, {len(files)} files) -> {rel}", model["id"])
+        # Last, so a failure here rolls the rows back: set the old folder aside, then move the new one in.
+        if old_dir is not None and old_dir.exists():
+            aside = old_dir.with_name(f"{old_dir.name}.old-{rev_id}")
+            os.chmod(old_dir, 0o755)
+            os.rename(old_dir, aside)
+        try:
+            move_tree(staging, dest)
+        except BaseException:
+            if aside is not None:
+                os.rename(aside, old_dir)
+            raise
+    if aside is not None:
+        remove_tree(aside)
+    make_readonly(dest)
     return rev_id
 
 
@@ -406,13 +453,20 @@ def run_hf(settings: Settings, conn: sqlite3.Connection, job: sqlite3.Row, model
     info = api.model_info(model["repo_id"], revision=job["requested_revision"] or None,
                           files_metadata=True, token=settings.hf_token)
     sha = info.sha
-    if conn.execute("SELECT 1 FROM revisions WHERE model_id=? AND revision=? AND status='present'",
-                    (model["id"], sha)).fetchone():
-        return f"already archived at {sha[:12]}"
     patterns = parse_patterns(model["include_patterns"])
     chosen = select_files(info.siblings or [], patterns)
     if patterns and not any(is_weight(s.rfilename) for s in chosen):
         raise FetchError(f"no weight files match {patterns}")
+    have = conn.execute("SELECT * FROM revisions WHERE model_id=? AND revision=? AND status='present'",
+                        (model["id"], sha)).fetchone()
+    kept: list[dict] = []          # files of the archived copy of this commit that the new pattern doesn't ask for
+    if have is not None:
+        old_files = {f["relpath"]: dict(f) for f in conn.execute("SELECT * FROM files WHERE revision_id=?", (have["id"],))}
+        missing = [s for s in chosen if safe_relpath(s.rfilename) not in old_files]
+        if not missing:
+            return f"already archived at {sha[:12]}"
+        wanted = {safe_relpath(s.rfilename) for s in chosen}
+        kept = [f for rel, f in old_files.items() if rel not in wanted]
     reuse = reusable(settings, conn, model["id"])
     total = sum(s.size or 0 for s in chosen if not (s.lfs and s.lfs.sha256 in reuse))
     if library_used(conn) + total > settings.cap_bytes:
@@ -424,6 +478,13 @@ def run_hf(settings: Settings, conn: sqlite3.Connection, job: sqlite3.Row, model
                  (str(staging), total, db.now(), job["id"]))
 
     files, reused = [], 0
+    for f in kept:                 # adding a quant never drops the files you already have
+        src = settings.rev_dir(have) / f["relpath"]
+        if not link_or_copy(src, staging / f["relpath"]) or sha256_file(staging / f["relpath"]) != f["sha256"]:
+            raise IntegrityError(f"{f['relpath']}: the archived copy no longer matches its SHA-256; run Verify")
+        files.append({"relpath": f["relpath"], "size": f["size"], "sha256": f["sha256"],
+                      "upstream_check": f["upstream_check"]})
+        reused += 1
     for s in chosen:
         rel = safe_relpath(s.rfilename)
         path = staging / rel
@@ -462,8 +523,8 @@ def run_hf(settings: Settings, conn: sqlite3.Connection, job: sqlite3.Row, model
     commit_snapshot(settings, conn, model, sha, staging, files, license_text, quarantine,
                     {"source_url": f"https://huggingface.co/{model['repo_id']}/tree/{sha}",
                      "gated": bool(getattr(info, "gated", False)),
-                     "include_patterns": patterns})
-    return (f"archived {sha[:12]}" + (f", {reused} unchanged file{'s' if reused != 1 else ''} reused from the previous revision"
+                     "include_patterns": patterns}, replace=have is not None)
+    return (f"{'added files to' if have is not None else 'archived'} {sha[:12]}" + (f", {reused} unchanged file{'s' if reused != 1 else ''} reused from the previous revision"
                                        if reused else "") + (" (quarantined: pickle files)" if quarantine else ""))
 
 

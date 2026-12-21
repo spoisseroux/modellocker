@@ -45,6 +45,13 @@
 <div>
   {% if m.notes %}<p class="lead">{{ m.notes }}</p>{% endif %}
 
+  {% if held %}
+  <div class="note warn" role="note">
+    <p><strong>Quarantined:</strong> this model's only downloaded version keeps its weights in pickle files, which can run code
+    when they are loaded. It isn't served to Ollama, llama.cpp, Hugging Face tools or aliases, and its files sit in
+    <code>quarantine/</code>, a folder that changes on release. Review it below and use <em>Release from quarantine</em> if you trust it.</p>
+  </div>
+  {% endif %}
   {% if use %}
   <section class="panel" data-tabs="use">
     <h3 class="use-head"><span>Use it</span> <span class="sub">Every command pulls from this archive, never the internet.</span></h3>
@@ -126,6 +133,15 @@
     <div class="actions" style="margin-top:.5rem">
       <form method="post" action="/revision/{{ r.id }}/verify" class="inline"><button class="ghost small">Re-verify</button></form>
       <form method="post" action="/revision/{{ r.id }}/pin" class="inline"><button class="ghost small">{{ 'Unpin' if r.pinned else 'Pin' }}</button></form>
+      {% if r.status == 'present' and r.quarantined %}
+      {% set release_msg = "Release this version from quarantine?\n\nIts weights are pickle files (" ~ ((pickles[r.id] or ['none'])|join(', ')|truncate(160)) ~ "). Loading a pickle file can run any code its author put in it, on every machine that loads it. Only release files from a source you trust; a safetensors or GGUF copy of the same model is safer.\n\nThe folder moves from quarantine/ to models/, so local paths change. Network URLs keep working." %}
+      <form method="post" action="/revision/{{ r.id }}/release" class="inline" onsubmit='return confirm({{ release_msg|tojson }})'>
+        <button class="small">Release from quarantine</button></form>
+      {% elif r.status == 'present' and not r.quarantined and pickles[r.id] %}
+      {% set q_msg = "Quarantine this version again?\n\nIt stops being served (downloads, aliases, Ollama, the Hugging Face endpoint) and moves to quarantine/." %}
+      <form method="post" action="/revision/{{ r.id }}/quarantine" class="inline" onsubmit='return confirm({{ q_msg|tojson }})'>
+        <button class="ghost small">Quarantine again</button></form>
+      {% endif %}
       {% if r.status == 'present' and S3_ON and r.id not in backed %}<form method="post" action="/revision/{{ r.id }}/backup" class="inline"><button class="ghost small">Back up off-site</button></form>{% endif %}
       {% if r.status == 'present' and LOCATIONS|length > 1 %}
       <form method="post" action="/revision/{{ r.id }}/move" class="inline">
@@ -162,12 +178,12 @@
        ("retention_reason","Reason for keeping"),("include_patterns","File patterns")] %}
       <label>{{ label }}<input name="{{ field }}" value="{{ m[field] or '' }}"></label>
     {% endfor %}
-    <label>Category <select name="category">{% for c in CATEGORIES %}<option {% if c == m.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
-    <label>Variant <select name="variant">{% for v in VARIANTS %}<option {% if v == m.variant %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
-    <label>Status <select name="status">{% for s in STATUSES %}<option {% if s == m.status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-    {% if LOCATIONS|length > 1 %}<label>New revisions go to <select name="location"><option value="" {% if not m.location %}selected{% endif %}>default</option>{% for l in LOCATIONS %}<option {% if l == m.location %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>{% endif %}
-    <label>Evals <select name="eval_mode"><option value="" {% if not m.eval_mode %}selected{% endif %}>library default ({{ EVAL_DEFAULT }})</option>{% for e in EVAL_MODES %}<option {% if e == m.eval_mode %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label>
-    <label>Priority <select name="priority">{% for p in ["low","normal","high","critical"] %}<option {% if p == m.priority %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+    <label>Category <select name="category">{% for c in CATEGORIES %}<option value="{{ c }}" {% if c == m.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+    <label>Variant <select name="variant">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == m.variant %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Status <select name="status">{% if m.status in SYSTEM_STATUSES %}<option value="{{ m.status }}" selected>{{ m.status }} (set automatically)</option>{% endif %}{% if m.status != 'quarantined' %}{% for s in STATUSES if s not in SYSTEM_STATUSES %}<option value="{{ s }}" {% if s == m.status %}selected{% endif %}>{{ s }}</option>{% endfor %}{% endif %}</select></label>
+    {% if LOCATIONS|length > 1 %}<label>New revisions go to <select name="location"><option value="" {% if not m.location %}selected{% endif %}>default</option>{% for l in LOCATIONS %}<option value="{{ l }}" {% if l == m.location %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>{% endif %}
+    <label>Evals <select name="eval_mode"><option value="" {% if not m.eval_mode %}selected{% endif %}>library default ({{ EVAL_DEFAULT }})</option>{% for e in EVAL_MODES %}<option value="{{ e }}" {% if e == m.eval_mode %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label>
+    <label>Priority <select name="priority">{% for p in PRIORITIES %}<option value="{{ p }}" {% if p == m.priority %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
     <label class="wide">Known limitations<textarea name="limitations" rows="2">{{ m.limitations or '' }}</textarea></label>
     <label class="wide">Description<textarea name="notes" rows="3">{{ m.notes or '' }}</textarea></label>
     <div><button>Save details</button></div>

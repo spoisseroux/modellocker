@@ -45,7 +45,7 @@ def resolve_alias(conn, name: str, profile: str = "default"):
     return conn.execute(
         "SELECT r.*, m.category, m.name AS model_name, m.key AS model_key FROM aliases a "
         "JOIN revisions r ON r.id=a.revision_id JOIN models m ON m.id=r.model_id "
-        "WHERE a.name=? AND a.profile=? AND r.status='present'", (name.lower(), profile.lower() or "default")).fetchone()
+        "WHERE a.name=? AND a.profile=? AND r.status='present' AND NOT r.quarantined", (name.lower(), profile.lower() or "default")).fetchone()
 
 
 def revision_files(conn, rev_id: int) -> list[tuple[str, int]]:

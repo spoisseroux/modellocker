@@ -70,7 +70,7 @@
             <label>Better means <select name="follow"><option value="model">a newer revision of this model</option><option value="category" {% if p and p.follow == 'category' %}selected{% endif %}>a higher benchmark score in a category</option></select></label>
             <div class="row2">
               <label>Benchmark <input name="metric" list="metrics" value="{{ p.metric if p else '' }}" placeholder="e.g. LiveCodeBench"></label>
-              <label>Category <select name="category"><option value="">this model's</option>{% for c in CATEGORIES %}<option {% if p and p.category == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+              <label>Category <select name="category"><option value="">this model's</option>{% for c in CATEGORIES %}<option value="{{ c }}" {% if p and p.category == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
             </div>
             <div class="row2">
               <label>Must win by (points) <input name="min_gain" type="number" step="0.1" value="{{ p.min_gain if p else 0 }}"></label>
