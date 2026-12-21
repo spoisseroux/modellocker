@@ -1,17 +1,47 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
+<!-- GitHub social preview, 1280x640: laid out like GitHub's own repository card (owner/name, description, logo,
+     a row of facts, a colour bar), so it sits naturally in link previews. Facts, not star counts: they don't go stale. -->
 <style>
 @font-face{font-family:I;src:url(Inter-Regular.ttf);font-weight:400}
+@font-face{font-family:I;src:url(Inter-Medium.ttf);font-weight:500}
+@font-face{font-family:I;src:url(Inter-SemiBold.ttf);font-weight:600}
+@font-face{font-family:I;src:url(Inter-Bold.ttf);font-weight:700}
 @font-face{font-family:I;src:url(Inter-ExtraBold.ttf);font-weight:800}
 *{box-sizing:border-box;margin:0}
-body{width:1280px;height:640px;overflow:hidden;font-family:I;background:#f9f9f7;color:#16171a;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.brand{display:flex;align-items:center;gap:44px}
-.brand img{width:150px;height:150px}
-.brand .wm svg{height:84px;width:auto;display:block;color:#16171a}
-p{margin-top:56px;font-size:34px;line-height:1.45;color:#5f636a;letter-spacing:-.005em}
+body{width:1280px;height:640px;overflow:hidden;font-family:I;background:#fff;color:#16171a;position:relative}
+.name{position:absolute;left:96px;top:112px;line-height:1.08;letter-spacing:-.02em}
+.owner{font-size:70px;font-weight:400;color:#33363b}
+.repo{font-size:84px;font-weight:800}
+.desc{position:absolute;left:98px;top:340px;width:760px;font-size:29px;line-height:1.45;color:#5f636a}
+.logo{position:absolute;right:104px;top:104px;width:216px;height:216px}
+.facts{position:absolute;left:96px;top:486px;display:flex;gap:56px}
+.fact{display:flex;gap:14px;align-items:flex-start}
+.fact svg{width:30px;height:30px;margin-top:5px;stroke:#5f636a;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.fact b{display:block;font-size:30px;font-weight:600;color:#16171a;letter-spacing:-.01em}
+.fact span{display:block;font-size:22px;color:#676b72;margin-top:4px}
+.bar{position:absolute;left:0;right:0;bottom:0;height:18px;display:flex}
+.bar i{display:block;height:100%}
 </style></head><body>
-<div class="brand"><img src="logo.svg"><div class="wm" id="wm"></div></div>
-<p>Manage your local AI models. Serve them across your network.<br>A model manager, server and archive on your own server.</p>
-<script>fetch('wordmark.svg').then(r=>r.text()).then(t=>{document.getElementById('wm').innerHTML=t;document.body.dataset.ready=1})</script>
+<div class="name"><div class="owner">spoisseroux/</div><div class="repo">modellocker</div></div>
+<img class="logo" src="logo.svg" alt="">
+<p class="desc">Manage your local AI models. Serve them across your network. Verified, read-only copies on your own server.</p>
+<div class="facts">
+  <div class="fact"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6"/></svg>
+    <div><b>SHA-256</b><span>Verified</span></div></div>
+  <div class="fact"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+    <div><b>5 sources</b><span>Pinned per commit</span></div></div>
+  <div class="fact"><svg viewBox="0 0 24 24"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 01-10 0zM12 16v5"/></svg>
+    <div><b>MCP</b><span>Built in</span></div></div>
+  <div class="fact"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M8 7V5h8v2"/></svg>
+    <div><b>1 container</b><span>Docker</span></div></div>
+  <div class="fact"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 8h14M7 8l-3 7h6zM17 8l-3 7h6z"/></svg>
+    <div><b>MIT</b><span>License</span></div></div>
+</div>
+<div class="bar">
+  <i style="flex:38;background:#8b5cf6"></i><i style="flex:18;background:#3b82f6"></i><i style="flex:12;background:#06b6d4"></i>
+  <i style="flex:10;background:#22c55e"></i><i style="flex:9;background:#facc15"></i><i style="flex:8;background:#f97316"></i>
+  <i style="flex:5;background:#ec4899"></i>
+</div>
+<script>document.body.dataset.ready=1</script>
 </body></html>
