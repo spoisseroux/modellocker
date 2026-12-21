@@ -36,6 +36,16 @@ you and leaves `.env` alone.
 
 ## Version notes
 
+### 0.3.4
+
+- Quarantined revisions stop being served the moment you upgrade. If a tool loaded a pickle-only model from
+  ModelLocker before, it now gets a 404 or "quarantined" until you open the model and click **Release from
+  quarantine**. Models whose status label you set to "active" by hand are still quarantined: release them.
+- Scripts that posted to `/add` without an Origin header now get a 403 with a JSON message. Use `POST /api/models`
+  (JSON, a key with the `queue` scope) instead.
+- `/mcp` requires `Content-Type: application/json`, which every MCP client sends.
+- A new registry column (`models.pinned_sha256`) is added on first start; nothing to do.
+
 ### 0.3.0
 
 - App settings moved to the new **Settings** page. Any you set in `.env` or `modellocker.env` keep working and show

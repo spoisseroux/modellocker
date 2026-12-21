@@ -10,7 +10,7 @@ claude mcp add --transport http modellocker http://nas:8770/mcp --header "Author
 |---|---|
 | `read` | `server_status` (version, update, storage, jobs, what's left to set up), `list_settings` (the webhook URL is hidden), `list_sources`, `search_library` (text, category, collection, "fits my GPU"), `model_details`, `how_to_use`, `list_aliases`, `list_collections`, `job_status`, `check_updates`, `review_update`, `search_huggingface`, `inspect_huggingface_repo` (quants, fit, GGUF header), `scan_imports` |
 | `queue` | `add_model` (`lock` or `auto_update` sets its Updates choice; default from the Settings page), `download_model`, `verify_model`, `import_models`, `control_job` (pause, resume, cancel), `push_to_ollama`, `move_revision`, `backup_revision`, `restore_revision` |
-| `mutate` | `set_settings` (anything on the Settings page that no environment variable locks), `set_source_key` (Hugging Face or Civitai token), `test_source_key`, `lock_model` (unlocking checks the model right away), `set_auto_update` (Auto-update or Ask me; turning it on unlocks and checks right away), `skip_update` (stay on the archived revision), `set_alias`, `set_alias_policy`, `add_to_collection`, `delete_revision` (needs the revision id as confirmation; pinned and aliased revisions are refused) |
+| `mutate` | `set_settings` (anything on the Settings page that no environment variable locks), `set_source_key` (Hugging Face or Civitai token), `test_source_key`, `lock_model` (unlocking checks the model right away), `set_auto_update` (Auto-update or Ask me; turning it on unlocks and checks right away), `skip_update` (stay on the archived revision), `set_alias`, `set_alias_policy`, `add_to_collection`, `delete_revision` (needs the revision id as confirmation; pinned and aliased revisions are refused), `release_quarantine` (release or re-quarantine a revision; needs its commit id as confirmation) |
 
 Create keys on the **Connect** page, or:
 
@@ -24,7 +24,27 @@ Keys are shown once and stored hashed. Without a key, agents get `MODELLOCKER_AN
 nothing once a password is set). Every call, allowed or refused, is logged on the Connect page. Browsers on other
 sites cannot call `/mcp`: cross-origin requests are refused.
 
-For scripts without MCP, `GET /api/use?model=best-coding` returns the load command for each tool.
+## Scripts without MCP
+
+```sh
+# Everything about one repo: id, path on disk, revisions, files and hashes, quarantined or not
+curl -s "http://nas:8770/api/models?repo=Qwen/Qwen3-8B-GGUF"
+curl -s http://nas:8770/api/models/42
+
+# Add a model and download it (a key with the queue scope)
+curl -s -X POST http://nas:8770/api/models -H "Authorization: Bearer $MODELLOCKER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source": "Qwen/Qwen3-8B-GGUF", "files": ["*Q4_K_M*"], "category": "llm/general"}'
+# -> 201 {"model_id": 42, "job_id": 7, "url": "/model/42"}; adding the same model again returns the same job
+
+# The load command for each tool
+curl -s "http://nas:8770/api/use?model=best-coding"
+```
+
+`GET /api/models` filters by `repo` (any case), `source`, `status`, `category` and `quarantined=1|0`. The body of
+`POST /api/models` takes the same fields as the `add_model` tool: `source`, `category`, `files`, `revision`, `lock`,
+`auto_update`, `notes`, `download`. The web forms (`/add` and the rest) refuse requests without the app's own
+Origin, with a 403 that points here.
 
 ## Set it up with an agent, no browser needed
 

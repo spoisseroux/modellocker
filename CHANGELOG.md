@@ -4,6 +4,56 @@ All notable changes. Versions follow [semantic versioning](https://semver.org); 
 `ghcr.io/spoisseroux/modellocker:<version>`, `:<major>.<minor>` and `:latest`. Upgrade notes are in
 [docs/upgrading.md](docs/upgrading.md).
 
+## 0.3.4
+
+### Security
+
+- **Quarantined revisions are never served.** Before, only the ComfyUI view skipped them: `/files`, `/hf`, the Ollama
+  registry, the `/v1` gateway, aliases, alias policies, Copy path, "Use it" and agents could all hand out a pickle
+  revision. Now each of them uses the newest safe revision, or says there is none.
+- **Release from quarantine** on the model page lists the pickle files, asks, then moves the revision from
+  `quarantine/` to `models/`, updates its manifest and logs the release; **Quarantine again** reverses it. Agents
+  use `release_quarantine`, with the revision's commit id as confirmation. The Status field no longer pretends to
+  release anything.
+- `/mcp` and the new `POST /api/models` take JSON only, so a page on another site can't send them as a form.
+- Removing an old revision no longer makes the next revision's shared (hard-linked) files writable.
+
+### Downloads
+
+- **Zip archives and other links, pinned by SHA-256.** A `.zip` link needs `#sha256=`; with one, any https link
+  works. The archive is checked, kept, and unpacked into a folder beside it, refusing path tricks, symlinks,
+  encrypted entries, case collisions, more than 10,000 entries and zip bombs. A pickle inside (by name or by its
+  first bytes) quarantines the revision. The pin is stored, so retries and re-downloads must match it, and a pinned
+  link whose file changes upstream says so instead of offering an update that would fail.
+- A deleted or corrupt revision can be downloaded again (it used to fail with "refusing to overwrite").
+- Adding another quant of a repo you already have downloads it; the file patterns are merged, not replaced.
+- Downloads commit in one step: a crash mid-commit leaves either the old state or the new one, never a revision with
+  no files.
+- **Try again** continues a failed download from the files it already has. A download that the disk can't hold is
+  refused before it starts. Staging folders that no job can resume are removed at start-up; cancelling or deleting
+  cleans staging in every storage location.
+- One download per model: a second request (from the page, an agent, or the API) returns the job already queued.
+- Moving, backing up and restoring a revision keep its manifest, so the registry can always be rebuilt from disk.
+- A model's status follows its revisions: one pickle revision no longer marks a model with safe revisions as
+  quarantined, and Auto-update no longer reports a quarantined download as "auto-updated".
+
+### Scripts and agents
+
+- `GET /api/models` (filter by `repo`, `source`, `status`, `category`, `quarantined`) and `GET /api/models/{id}`:
+  each model with its path, revisions, files and hashes. See [docs/agents.md](docs/agents.md#scripts-without-mcp).
+- `POST /api/models` adds a model from a script (JSON, a key with the `queue` scope) and returns
+  `{model_id, job_id, url}`. A script that posts to a web form gets a 403 that names this endpoint.
+- Agents: `push_to_ollama` works for Ollama-library and Civitai models and pushes files from the revision it names;
+  sharded GGUFs are refused with a reason. `set_alias` checks names and machines like the web form does.
+
+### History and small fixes
+
+- Edits appear in History once per save, listing what changed (long values shortened, secrets hidden): status,
+  priority, notes, patterns, category, pin and unpin, alias removal, approval. A save that changes nothing logs
+  nothing. Empty names, unknown priorities and system statuses are refused.
+- Dismissing a Discovered model that has downloads explains itself instead of failing with a 500.
+- The model page warns when the only downloaded version is quarantined, with **Release from quarantine**.
+
 ## 0.3.3
 
 ### Updates: auto-update, ask me, or don't update

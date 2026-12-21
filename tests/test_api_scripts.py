@@ -12,15 +12,15 @@ H = {"origin": "http://lib.test"}
 
 def test_models_api_finds_a_repo_and_says_if_it_is_quarantined(client):
     c, s, conn, api = client
-    api.repos["ByteDance/Lip"] = FakeRepo({"README.md": b"r", "latentsync.pt": b"pickle" * 5})
-    mid = add_model(conn, repo="ByteDance/Lip")
+    api.repos["someorg/Lip-Sync"] = FakeRepo({"README.md": b"r", "model.pt": b"pickle" * 5})
+    mid = add_model(conn, repo="someorg/Lip-Sync")
     queue(conn, mid)
     run_next(s, conn, api)
-    got = c.get("/api/models", params={"repo": "bytedance/lip"}).json()["models"]
+    got = c.get("/api/models", params={"repo": "SOMEORG/lip-sync"}).json()["models"]
     assert [m["id"] for m in got] == [mid] and got[0]["quarantined"] is True
     assert got[0]["revisions"][0]["quarantined"] is True and got[0]["revisions"][0]["file_url"] is None
     one = c.get(f"/api/models/{mid}").json()
-    assert one["repo"] == "ByteDance/Lip" and one["revisions"][0]["path"].startswith("quarantine/")
+    assert one["repo"] == "someorg/Lip-Sync" and one["revisions"][0]["path"].startswith("quarantine/")
     assert c.get("/api/models", params={"quarantined": "0"}).json()["models"] == []
     r = c.get("/api/models/9999")
     assert r.status_code == 404 and "no model" in r.json()["error"]
@@ -44,6 +44,13 @@ def test_scripts_add_models_with_json_and_a_queue_key(client):
     assert bad.status_code == 400 and "error" in bad.json()
     r = c.post("/add", data=body)                                                  # a script hitting the form
     assert r.status_code == 403 and "/api/models" in r.json()["error"]
+
+
+def test_mcp_takes_json_only(client):
+    c, s, conn, api = client
+    r = c.post("/mcp", content=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}', headers={"content-type": "text/plain"})
+    assert r.status_code == 415
+    assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 200
 
 
 def test_try_again_continues_the_failed_download(env):

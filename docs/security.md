@@ -58,6 +58,12 @@ root, still with no capabilities.
 
 - Nothing downloaded is ever imported or run; `trust_remote_code` is not used anywhere.
 - Pickle weights (`.bin .pt .pth .ckpt .pkl`) are skipped when a safetensors/GGUF copy exists; pickle-only repos go
-  to `quarantine/`.
-- Model cards are shown as escaped text. POSTs must come from the app's own origin.
+  to `quarantine/`. A quarantined revision is never served: not through `/files`, `/hf`, the Ollama registry,
+  `/v1`, ComfyUI, aliases or agents. **Release from quarantine** on the model page (or the `release_quarantine`
+  tool, which needs the revision's commit id as confirmation) lists the pickle files, asks, moves the revision to
+  `models/` and logs who released it; **Quarantine again** moves it back. The Status field can't release it.
+- Zip archives are unpacked only when their SHA-256 is pinned, and never outside their own folder (see
+  [sources](sources.md#zip-archives-and-other-links)).
+- Model cards are shown as escaped text. POSTs must come from the app's own origin. Scripts use the JSON API
+  (`POST /api/models`, `/mcp`), which takes JSON only, so a web page on another site can't send it as a form.
 - Files from upstream with unsafe paths (`..`, absolute) are refused.

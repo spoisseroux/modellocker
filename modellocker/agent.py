@@ -607,6 +607,10 @@ def router(ctx: Ctx, base_url: Callable[[Request], str], version: str = "1") -> 
             return JSONResponse({"error": "invalid API key"}, status_code=401,
                                 headers={"WWW-Authenticate": 'Bearer realm="modellocker"'})
         key_id, scopes = auth
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            # a web page can only send a form or text/plain without asking first; MCP clients always send JSON
+            return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {
+                "code": -32600, "message": "send JSON with Content-Type: application/json"}}, status_code=415)
         try:
             body = await request.json()
         except Exception:

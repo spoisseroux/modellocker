@@ -426,6 +426,9 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
                  f"- OpenAI-compatible endpoint for harnesses: {b}/v1  (GET /v1/models)",
                  f"- llama-swap config for a machine: GET {b}/api/llama-swap.yaml?machine=NAME",
                  f"- Load command for a model in each tool: GET {b}/api/use?model=NAME",
+                 f"- Archived models as JSON: GET {b}/api/models?repo=ORG/NAME  (path, revisions, files, quarantined)",
+                 f"- Add a model from a script: POST {b}/api/models  (JSON {{\"source\": \"org/name\"}}; a key with "
+                 "the queue scope). The HTML forms refuse scripts.",
                  "- CLI in the container: python -m modellocker status | keys create NAME --scopes read,queue | "
                  "source-key set huggingface (token on stdin)",
                  "", "## Docs",
@@ -587,6 +590,8 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
                          "category=?, include_patterns=?, track=CASE WHEN ? THEN 0 WHEN status='discovered' THEN 1 "
                          "ELSE track END WHERE id=?", (category, merged, int(lock), existing["id"]))
             model_id = existing["id"]
+            if existing["status"] == "discovered":
+                db.event(conn, "approved", f"{existing['key']}: added from Discovered", model_id)
             if src.source == "url" and src.revision and src.revision != (existing["pinned_sha256"] or ""):
                 conn.execute("UPDATE models SET pinned_sha256=? WHERE id=?", (src.revision, model_id))
                 db.event(conn, "edited", f"pinned SHA-256 {_short(existing['pinned_sha256'])} -> {_short(src.revision)}",
@@ -852,6 +857,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         if m["status"] == "discovered":
             conn.execute("UPDATE models SET status='approved', track=1, auto_update=? WHERE id=?",
                          (int(settings.auto_update_default and auto_ok(m["source"])), model_id))
+            db.event(conn, "approved", f"{m['key']}: downloaded from Discovered", model_id)
         here = f"/model/{model_id}"
         if not conn.execute("SELECT 1 FROM jobs WHERE model_id=? AND kind='download' AND status IN "
                             "('queued','running','paused')", (model_id,)).fetchone():   # a second click queues nothing
