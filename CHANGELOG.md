@@ -24,9 +24,11 @@ All notable changes. Versions follow [semantic versioning](https://semver.org); 
   works. The archive is checked, kept, and unpacked into a folder beside it, refusing path tricks, symlinks,
   encrypted entries, case collisions, more than 10,000 entries and zip bombs. A pickle inside (by name or by its
   first bytes) quarantines the revision. The pin is stored, so retries and re-downloads must match it, and a pinned
-  link whose file changes upstream says so instead of offering an update that would fail.
+  link whose file changes upstream says so instead of offering an update that would fail. A file whose name gives
+  no hint is quarantined if its first bytes are a pickle, and a zip is unpacked only if the disk can hold it.
 - A deleted or corrupt revision can be downloaded again (it used to fail with "refusing to overwrite").
-- Adding another quant of a repo you already have downloads it; the file patterns are merged, not replaced.
+- Adding another quant of a repo you already have downloads it; the file patterns are merged, not replaced. A
+  revision you quarantined or released by hand keeps that choice when files are added to it.
 - Downloads commit in one step: a crash mid-commit leaves either the old state or the new one, never a revision with
   no files.
 - **Try again** continues a failed download from the files it already has. A download that the disk can't hold is

@@ -59,6 +59,15 @@ def _check_members(infos: list[zipfile.ZipInfo], max_total: int) -> list[zipfile
     return files
 
 
+def unpacked_size(path: Path) -> int:
+    """What the archive's headers say it unpacks to (extract_zip stops a file that writes more than its header)."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return sum(i.file_size for i in zf.infolist() if not i.is_dir())
+    except zipfile.BadZipFile as exc:
+        raise FetchError(f"{path.name} is not a readable zip file ({exc})") from exc
+
+
 def extract_zip(path: Path, dest: Path, *, max_total: int) -> list[dict]:
     """Unpack `path` into `dest` (which must not exist yet). -> [{relpath, size, sha256, pickle}] for each file."""
     try:

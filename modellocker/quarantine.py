@@ -104,6 +104,9 @@ def set_quarantine(settings: Settings, conn, rev_id: int, release: bool, job_id:
     busy = conn.execute(f"SELECT id, kind FROM jobs WHERE revision_id=? AND status IN ('queued','running','paused') "
                         f"AND kind IN ({','.join('?' * len(BUSY_KINDS))}) AND id!=?",
                         (rev_id, *BUSY_KINDS, job_id or 0)).fetchone()
+    if busy is None:     # a download adding files to this model may be about to replace this revision
+        busy = conn.execute("SELECT id, kind FROM jobs WHERE model_id=? AND kind='download' AND status='running' "
+                            "AND id!=?", (rev["model_id"], job_id or 0)).fetchone()
     if busy:
         raise FetchError(f"job {busy['id']} ({busy['kind']}) is using this revision; try again when it has finished")
     new_rel = swapped_path(rev["path"], release)

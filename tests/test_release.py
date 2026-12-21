@@ -175,3 +175,38 @@ def test_edits_are_logged_once_and_only_when_something_changed(client):
     assert c.post(f"/model/{mid}/edit", data={"priority": "urgent"}, headers=H).status_code == 400
     assert c.post(f"/model/{mid}/edit", data={"name": "  "}, headers=H).status_code == 400
     assert c.post(f"/model/{mid}/edit", data={"status": "downloading"}, headers=H).status_code == 400
+
+
+def test_a_quarantine_you_set_survives_adding_a_quant(client):
+    c, s, conn, api = client
+    api.repos["org/Model-GGUF"] = FakeRepo(GGUF_REPO)
+    c.post("/add", data={"source": "org/Model-GGUF", "category": "llm/general", "include_patterns": "*Q4_K_M*",
+                         "download_now": "1"}, headers=H)
+    assert run_next(s, conn, api)["status"] == "done"
+    rev = conn.execute("SELECT * FROM revisions").fetchone()
+    c.post(f"/revision/{rev['id']}/quarantine", headers=H)
+    assert run_next(s, conn, api)["status"] == "done"
+    c.post("/add", data={"source": "org/Model-GGUF", "category": "llm/general", "include_patterns": "*Q8_0*",
+                         "download_now": "1"}, headers=H)
+    assert run_next(s, conn, api)["status"] == "done"
+    after = conn.execute("SELECT * FROM revisions WHERE id=?", (rev["id"],)).fetchone()
+    assert after["quarantined"] == 1 and after["path"].startswith("quarantine/")
+    assert c.get(f"/files/{rev['id']}/model-Q8_0.gguf").status_code == 403
+
+
+def test_a_failed_add_quant_resumes_with_the_files_it_linked(client):
+    c, s, conn, api = client
+    api.repos["org/Model-GGUF"] = FakeRepo(GGUF_REPO)
+    c.post("/add", data={"source": "org/Model-GGUF", "category": "llm/general", "include_patterns": "*Q4_K_M*",
+                         "download_now": "1"}, headers=H)
+    assert run_next(s, conn, api)["status"] == "done"
+    api.repos["org/Model-GGUF"].corrupt.add("model-Q8_0.gguf")
+    c.post("/add", data={"source": "org/Model-GGUF", "category": "llm/general", "include_patterns": "*Q8_0*",
+                         "download_now": "1"}, headers=H)
+    first = run_next(s, conn, api)
+    assert first["status"] == "failed" and "mismatch" in first["message"], first["message"]
+    api.repos["org/Model-GGUF"].corrupt.clear()
+    mid = conn.execute("SELECT id FROM models").fetchone()[0]
+    assert db.queue_download(conn, mid) == first["id"]                  # Try again reuses the job and its staging
+    job = run_next(s, conn, api)
+    assert job["status"] == "done" and job["message"].startswith("added files to"), job["message"]

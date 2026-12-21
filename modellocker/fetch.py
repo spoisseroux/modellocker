@@ -258,13 +258,20 @@ def commit_snapshot(settings: Settings, conn: sqlite3.Connection, model: sqlite3
     A revision downloaded again (it was deleted, or verify found it corrupt) reuses its registry row, so aliases and
     links to it keep working. replace=True swaps a present revision for a fuller copy of the same commit (another
     quant added to a model); its unchanged files were hard-linked into staging, so nothing is downloaded twice."""
+    existing = conn.execute("SELECT * FROM revisions WHERE model_id=? AND revision=?", (model["id"], revision)).fetchone()
+    if existing is not None and existing["status"] == "present" and not replace:
+        raise FetchError(f"revision {revision[:12]} is already archived")
+    if existing is not None and existing["status"] == "present":
+        # Adding files keeps a decision made by hand: a revision you quarantined stays quarantined, and one you
+        # released stays released unless the new files bring a pickle it didn't have.
+        before = {r["relpath"] for r in conn.execute("SELECT relpath FROM files WHERE revision_id=?", (existing["id"],))}
+        added_pickle = any(PurePosixPath(f["relpath"]).suffix.lower() in PICKLE_EXT and f["relpath"] not in before
+                           for f in files)
+        quarantine = bool(existing["quarantined"]) or (quarantine and added_pickle)
     base = "quarantine" if quarantine else "models"
     rel = f"{base}/{model['category']}/{model_folder(model)}/{slug(revision)}"
     location = model_location(settings, model)
     dest = settings.loc_root(location) / rel
-    existing = conn.execute("SELECT * FROM revisions WHERE model_id=? AND revision=?", (model["id"], revision)).fetchone()
-    if existing is not None and existing["status"] == "present" and not replace:
-        raise FetchError(f"revision {revision[:12]} is already archived")
     old_dir = settings.rev_dir(existing) if existing is not None else None
     if dest.exists() and dest != old_dir:
         raise FetchError(f"refusing to overwrite existing revision directory {rel}")
@@ -457,6 +464,7 @@ def reusable(settings: Settings, conn: sqlite3.Connection, model_id: int) -> dic
 
 def link_or_copy(src: Path, dest: Path) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.unlink(missing_ok=True)     # a paused or failed try left it here: link it again (os.link won't overwrite)
     try:
         os.link(src, dest)
     except OSError:

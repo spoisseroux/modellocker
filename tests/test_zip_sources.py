@@ -119,3 +119,27 @@ def test_a_bad_zip_fails_cleanly(env):  # noqa: F811
     add(c, f"{url}#sha256={sha(data)}")
     job = drain(s, conn, http)
     assert job["status"] == "failed" and "not a readable zip" in job["message"]
+
+
+def test_a_link_without_an_extension_is_sniffed_for_pickles(env):  # noqa: F811
+    s, conn, http, c = env
+    data = b"\x80\x04\x95pickled-weights"
+    url = "https://files.example/download/12345"
+    http.routes[url] = Resp(body=data, headers={"content-length": str(len(data))})
+    mid = add(c, f"{url}#sha256={sha(data)}")
+    job = drain(s, conn, http)
+    assert job["status"] == "done" and "quarantined" in job["message"], job["message"]
+    rev = conn.execute("SELECT * FROM revisions WHERE model_id=?", (mid,)).fetchone()
+    assert rev["quarantined"] and rev["path"].startswith("quarantine/")
+
+
+def test_a_zip_the_disk_cannot_unpack_is_refused_first(env, monkeypatch):  # noqa: F811
+    import shutil
+    s, conn, http, c = env
+    data = make_zip({f"part{i}.gguf": b"\0" * (3 * 2**20) for i in range(3)})    # tiny zip, 9 MB unpacked
+    url = "https://files.example/big.zip"
+    http.routes[url] = Resp(body=data, headers={"content-length": str(len(data))})
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10**12, 0, 257 * 2**20))
+    add(c, f"{url}#sha256={sha(data)}")
+    job = drain(s, conn, http)
+    assert job["status"] == "failed" and "not enough free disk space" in job["message"], job["message"]

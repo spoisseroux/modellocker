@@ -256,13 +256,16 @@ def run_url(settings: Settings, conn: sqlite3.Connection, job, model, http: Any,
         return f"already archived at {digest[:12]} (the file did not change)"
     files = [{"relpath": fname, "size": path.stat().st_size, "sha256": digest,
               "upstream_check": "url-sha256" if expected else "none"}]
-    quarantine = PurePosixPath(fname).suffix.lower() in PICKLE_EXT
+    with open(path, "rb") as fh:          # read 8 bytes to tell what it is; nothing is loaded or unpickled
+        first = fh.read(8)
+    quarantine = archive.looks_like_pickle(fname, first) and not is_zip
     extra = {"source_url": url, "expected_sha256": expected or None}
     if is_zip:
         folder = safe_relpath(PurePosixPath(fname).stem or "archive")
         out = staging / folder
         if out.exists():
             remove_tree(out)                                 # a half-unpacked earlier try
+        check_free_space(out, archive.unpacked_size(path))   # the disk, not just the size limit, must hold it
         unpacked = archive.extract_zip(path, out, max_total=max(0, room - path.stat().st_size))
         for f in unpacked:
             files.append({"relpath": f"{folder}/{f['relpath']}", "size": f["size"], "sha256": f["sha256"],
