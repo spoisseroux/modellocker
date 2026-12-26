@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # The MCP registry checks this label against server.json
 LABEL io.modelcontextprotocol.server.name="io.github.spoisseroux/modellocker"
