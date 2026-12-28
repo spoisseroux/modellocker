@@ -188,7 +188,7 @@ def test_discover_gpu_dropdown_fit_filter_and_capabilities(tmp_path):
     # No card filter selected: shows all models with fleet-aware fit badges across registered cards
     fleet_page = c.get("/discover?src=hf&browse=1").text
     assert "All models (no card filter)" in fleet_page
-    assert "2/2 GPUs" in fleet_page and "With RAM" in fleet_page
+    assert "2/2 machines" in fleet_page and "all 2 registered machines" in fleet_page and "With RAM" in fleet_page
     assert "bigbox: GPU" in fleet_page and "smallbox: GPU" in fleet_page
 
     # fit=all shows all models with fit badges for smallbox

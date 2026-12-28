@@ -533,7 +533,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
                                             http_factory(), settings.civitai_token)
         lvl_word = {"gpu": "GPU", "offload": "With RAM", "no": "Too big"}
         if fleet and len(fleet) > 1:
-            n_cards = len(fleet)
+            n_machines = len(fleet)
             for r in results:
                 sz = int(r.get("size") or 0)
                 if sz > 0:
@@ -545,7 +545,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
                     detail = " · ".join(f"{name}: {lvl_word[lv]}" for name, lv in per)
                     r["fit_tip"] = f"{prefix}{human(sz)} — {detail}"
                     if gpu_n:
-                        r["fit"], r["fit_text"], r["fit_rank"] = "gpu", f"{gpu_n}/{n_cards} GPUs", str(200 + gpu_n)
+                        r["fit"], r["fit_text"], r["fit_rank"] = "gpu", f"{gpu_n}/{n_machines} machines", str(200 + gpu_n)
                     elif off_n:
                         r["fit"], r["fit_text"], r["fit_rank"] = "offload", "With RAM", str(100 + off_n)
                     else:
@@ -589,7 +589,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         fleet = [(mc["name"], machinesmod.runner(mc)) for mc in all_mc] if picked is None and len(all_mc) > 1 else None
         target_runner = machinesmod.runner(picked) if picked is not None else runner_for(request)
         fit_label = (machinesmod.gpu_label(picked) if picked is not None
-                     else (f"all {len(all_mc)} registered cards" if fleet else machinesmod.gpu_label(machinesmod.current(conn, request))))
+                     else (f"all {len(all_mc)} registered machines" if fleet else machinesmod.gpu_label(machinesmod.current(conn, request))))
         filtering = bool(machine and fit_mode != "all")
         results, errors, total_before_fit = [], {}, 0
         if q or browse:
