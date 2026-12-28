@@ -241,7 +241,7 @@ document.addEventListener("submit", (e) => {
     ml.swap(b, (now ? "Watching " : "Watch ") + org);
     b.classList.toggle("on", now);
     b.disabled = false;
-    ml.toast(now ? "Watching " + org + ": new models show under Discovered" : "Stopped watching " + org);
+    ml.toast(now ? "Watching " + org + ": new models show under Watching" : "Stopped watching " + org);
   }).catch(() => form.submit());
 });
 
@@ -289,6 +289,41 @@ const ml = window.ml = {
 document.querySelectorAll("[data-toast]").forEach((n) => { ml.toast(n.dataset.toast); n.hidden = true; });
 // a one-time message carried in the address (?deleted=) isn't shown again on reload or Back
 if (new URLSearchParams(location.search).has("deleted")) history.replaceState(null, "", location.pathname);
+
+// Remember query/filter state for top-level views (Library, Discover) while navigating around in this tab.
+// Clicking the active menu item again resets it back to its clean default view.
+(() => {
+  const navLinks = [...document.querySelectorAll("nav a[data-keep-state]")];
+  if (!navLinks.length) return;
+  const key = (id) => "ml-nav-" + id;
+  const active = navLinks.find((a) => a.getAttribute("href") === location.pathname);
+  if (active) {
+    const id = active.dataset.keepState;
+    try {
+      if (location.search && location.search !== "?") sessionStorage.setItem(key(id), location.search);
+      else sessionStorage.removeItem(key(id));
+    } catch (_) {}
+  }
+  navLinks.forEach((a) => {
+    const id = a.dataset.keepState, base = a.getAttribute("href");
+    a.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+      if (location.pathname === base) {
+        try {
+          sessionStorage.removeItem(key(id));
+          if (id === "discover") sessionStorage.removeItem("ml-search-sort");
+        } catch (_) {}
+        return;
+      }
+      let saved = "";
+      try { saved = sessionStorage.getItem(key(id)) || ""; } catch (_) {}
+      if (saved && saved.startsWith("?")) {
+        e.preventDefault();
+        location.href = base + saved;
+      }
+    });
+  });
+})();
 document.querySelectorAll("p.error, .field .error, div.error").forEach((n) => {
   const field = n.closest(".field, label, .row");
   ml.shake(field && field.querySelector("input, select, textarea") || n);
@@ -339,12 +374,194 @@ document.querySelectorAll("form.finder").forEach((form) => {
     form.after(wrap);
   });
 });
-// Opening a result reads the repo or the Ollama tags first: the row says so while it loads.
+// Search result columns: show/hide optional columns and remember only overrides in this browser.
+document.querySelectorAll("[data-search-table]").forEach((wrap) => {
+  const boxes = [...wrap.querySelectorAll("[data-col-toggle]")];
+  const picker = wrap.querySelector("details.colpick");
+  const storageKey = "ml-search-cols-v2";
+  const defaults = () => Object.fromEntries(boxes.map((b) => [b.dataset.colToggle, b.dataset.default === "1"]));
+  const load = () => {
+    const base = defaults();
+    try {
+      localStorage.removeItem("ml-search-cols");
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+      if (saved && typeof saved === "object") return { ...base, ...saved };
+    } catch (_) {}
+    return base;
+  };
+  const apply = (state) => {
+    boxes.forEach((b) => {
+      const col = b.dataset.colToggle;
+      const show = Boolean(state[col]);
+      b.checked = show;
+      wrap.querySelectorAll(`[data-col="${col}"]`).forEach((el) => { el.hidden = !show; });
+    });
+  };
+  const save = (state) => {
+    const base = defaults();
+    const overrides = Object.fromEntries(Object.entries(state).filter(([k, v]) => Boolean(v) !== base[k]));
+    try {
+      if (Object.keys(overrides).length) localStorage.setItem(storageKey, JSON.stringify(overrides));
+      else localStorage.removeItem(storageKey);
+    } catch (_) {}
+  };
+  const state = load();
+  apply(state);
+  boxes.forEach((b) => b.addEventListener("change", () => {
+    state[b.dataset.colToggle] = b.checked;
+    apply(state);
+    save(state);
+  }));
+  const reset = wrap.querySelector("[data-col-reset]");
+  if (reset) reset.addEventListener("click", () => {
+    Object.assign(state, defaults());
+    apply(state);
+    try { localStorage.removeItem(storageKey); } catch (_) {}
+  });
+  if (picker) document.addEventListener("click", (e) => { if (picker.open && !picker.contains(e.target)) picker.open = false; });
+
+  // Client-side column sorting: numeric, date, and capabilities start descending; missing values stay at the bottom.
+  const tbody = wrap.querySelector("tbody");
+  const sortBtns = [...wrap.querySelectorAll("button.col-sort[data-sort-col]")];
+  const sortKey = "ml-search-sort";
+  const capOrder = ["tools", "vision", "reasoning", "coding", "chat", "image", "video", "audio", "embedding", "gguf", "gated"];
+  const capScore = (val) => {
+    const items = val ? val.split(",").filter(Boolean) : [];
+    const primary = items.filter((s) => s !== "gguf" && s !== "gated" && s !== "chat").length;
+    const hasTools = items.includes("tools") ? 1 : 0;
+    return hasTools * 1000 + primary * 100 + items.length;
+  };
+  let sortCol = null, sortDir = 1;
+  const applySort = (col, dir) => {
+    const btn = sortBtns.find((b) => b.dataset.sortCol === col);
+    if (!btn) return;
+    const type = btn.dataset.sortType || "text";
+    sortCol = col; sortDir = dir;
+    sortBtns.forEach((b) => {
+      const th = b.closest("th");
+      if (!th) return;
+      th.setAttribute("aria-sort", b === btn ? (sortDir > 0 ? "ascending" : "descending") : "none");
+    });
+    const rows = [...tbody.querySelectorAll("tr.srow-hit")];
+    rows.sort((a, b) => {
+      const va = (a.querySelector(`td[data-col="${col}"]`)?.dataset.sortVal || "").trim();
+      const vb = (b.querySelector(`td[data-col="${col}"]`)?.dataset.sortVal || "").trim();
+      if (!va && !vb) return 0;
+      if (!va) return 1;
+      if (!vb) return -1;
+      if (type === "num") return (Number(va) - Number(vb)) * sortDir;
+      if (type === "date") return ((Date.parse(va) || 0) - (Date.parse(vb) || 0)) * sortDir;
+      if (type === "caps") {
+        const diff = capScore(va) - capScore(vb);
+        return (diff !== 0 ? diff : va.localeCompare(vb)) * sortDir;
+      }
+      return va.localeCompare(vb, undefined, { numeric: true, sensitivity: "base" }) * sortDir;
+    });
+    rows.forEach((r) => tbody.appendChild(r));
+  };
+  try {
+    const savedSort = JSON.parse(sessionStorage.getItem(sortKey) || "null");
+    if (savedSort && savedSort.col && (savedSort.dir === 1 || savedSort.dir === -1)) applySort(savedSort.col, savedSort.dir);
+  } catch (_) {}
+  sortBtns.forEach((btn) => btn.addEventListener("click", () => {
+    const col = btn.dataset.sortCol, type = btn.dataset.sortType || "text";
+    const nextDir = sortCol === col ? -sortDir : ((type === "num" || type === "date" || type === "caps") ? -1 : 1);
+    applySort(col, nextDir);
+    try { sessionStorage.setItem(sortKey, JSON.stringify({ col, dir: nextDir })); } catch (_) {}
+  }));
+
+  // Clickable capability filter pills (above the table and inside each row's Capabilities cell).
+  const capBar = wrap.querySelector("[data-cap-filters]");
+  const countEl = wrap.querySelector("[data-result-count]");
+  const origCountHtml = countEl ? countEl.innerHTML : "";
+  const allRows = [...tbody.querySelectorAll("tr.srow-hit")];
+  const capCounts = new Map(), capLabels = new Map();
+  allRows.forEach((row) => {
+    row.querySelectorAll(".cap-tag[data-cap]").forEach((t) => {
+      const s = t.dataset.cap;
+      capCounts.set(s, (capCounts.get(s) || 0) + 1);
+      if (!capLabels.has(s)) capLabels.set(s, t.dataset.capLabel || s);
+    });
+  });
+  if (capBar && capCounts.size) {
+    const activeCaps = new Set();
+    const slugs = [...capCounts.keys()].sort((a, b) => {
+      const ia = capOrder.indexOf(a), ib = capOrder.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    const lbl = document.createElement("span");
+    lbl.className = "cap-filters-lbl";
+    lbl.textContent = "Capabilities:";
+    capBar.appendChild(lbl);
+    const pillBtns = slugs.map((slug) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `cap-tag cap-${slug}`;
+      b.dataset.capFilter = slug;
+      b.setAttribute("aria-pressed", "false");
+      b.innerHTML = `<i class="cap-dot" aria-hidden="true"></i>${capLabels.get(slug)} <span class="cap-n">${capCounts.get(slug)}</span>`;
+      capBar.appendChild(b);
+      return b;
+    });
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "cap-clear";
+    clearBtn.textContent = "Clear";
+    clearBtn.hidden = true;
+    capBar.appendChild(clearBtn);
+    capBar.hidden = false;
+
+    const applyCapFilter = () => {
+      let shown = 0;
+      allRows.forEach((row) => {
+        const have = (row.dataset.caps || "").split(",").filter(Boolean);
+        const ok = [...activeCaps].every((c) => have.includes(c));
+        row.hidden = !ok;
+        if (ok) shown++;
+      });
+      pillBtns.forEach((b) => {
+        const on = activeCaps.has(b.dataset.capFilter);
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      wrap.querySelectorAll("tbody .cap-tag[data-cap]").forEach((t) => {
+        t.classList.toggle("on", activeCaps.has(t.dataset.cap));
+      });
+      clearBtn.hidden = activeCaps.size === 0;
+      if (countEl) {
+        if (activeCaps.size) {
+          const names = [...activeCaps].map((s) => capLabels.get(s)).join(" + ");
+          countEl.textContent = `${shown} of ${allRows.length} result${allRows.length === 1 ? "" : "s"} with ${names}`;
+        } else {
+          countEl.innerHTML = origCountHtml;
+        }
+      }
+    };
+    const toggleCap = (slug) => {
+      if (activeCaps.has(slug)) activeCaps.delete(slug); else activeCaps.add(slug);
+      applyCapFilter();
+    };
+    pillBtns.forEach((b) => b.addEventListener("click", () => toggleCap(b.dataset.capFilter)));
+    clearBtn.addEventListener("click", () => { activeCaps.clear(); applyCapFilter(); });
+    tbody.addEventListener("click", (e) => {
+      const tag = e.target.closest(".cap-tag[data-cap]");
+      if (!tag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleCap(tag.dataset.cap);
+    });
+  }
+});
+
+// Opening a result reads the repo or the Ollama tags first: clicking anywhere on the row follows its link.
 document.addEventListener("click", (e) => {
+  if (e.target.closest(".cap-tag[data-cap]")) return;
   const row = e.target.closest(".srow-hit");
   if (!row || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  const link = row.querySelector("a.row-link");
   const go = row.querySelector(".go");
   if (go && !row.querySelector(".pill")) { go.textContent = "Reading files…"; go.classList.add("shimmer"); }
+  if (link && !e.target.closest("a")) link.click();
 });
 
 // Library numbers pop in digit by digit, once per visit.

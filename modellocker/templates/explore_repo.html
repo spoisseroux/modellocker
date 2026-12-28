@@ -2,7 +2,7 @@
 {% from "_watch.html" import watch %}
 {% block title %}{{ d.repo }}{% endblock %}
 {% block body %}
-<div class="crumbs"><a href="/add?src=hf&q={{ d.repo.split('/')[1]|urlencode }}">Add</a> / Hugging Face / {{ d.repo.split('/')[0] }}</div>
+<div class="crumbs"><a href="/discover?src=hf&q={{ d.repo.split('/')[1]|urlencode }}">Discover</a> / Hugging Face / {{ d.repo.split('/')[0] }}</div>
 <div class="page-head">
   <div>
     <h1>{{ d.repo.split('/')[1] }}</h1>

@@ -279,6 +279,30 @@ def spec(row) -> str:
     return f"{gpu} · {row['ram_gb']:g} GB RAM"
 
 
+def gpu_label(row) -> str:
+    """Short dropdown label highlighting the registered graphics card(s) and machine name."""
+    if row is None:
+        return ""
+    v, r = float(row["vram_gb"] or 0), float(row["ram_gb"] or 0)
+    if row["unified"]:
+        g = f"{row['gpu'] or 'Unified'} ({v:g} GB GPU)"
+    else:
+        cards = gpu_list(row)
+        if len(cards) > 1:
+            names = [c["name"] for c in cards if c["name"]]
+            if len(names) == len(cards) and len(set(names)) == 1:
+                g = f"{len(cards)}× {names[0]} ({v:g} GB)"
+            elif names:
+                g = f"{' + '.join(names)} ({v:g} GB)"
+            else:
+                g = f"{len(cards)} GPUs ({v:g} GB)"
+        elif cards and cards[0]["name"]:
+            g = f"{cards[0]['name']} ({v:g} GB)"
+        else:
+            g = f"{v:g} GB GPU" if v else f"CPU only ({r:g} GB RAM)"
+    return f"{g} — {row['name']}"
+
+
 REPORT_SH = r"""#!/bin/sh
 # Tells ModelLocker which GPUs and how much RAM this computer has, so it can show which models fit and how fast.
 # Run it on the computer that runs the models:  curl -fsSL __BASE__/machines/report.sh | sh

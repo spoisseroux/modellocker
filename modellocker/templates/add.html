@@ -21,18 +21,7 @@
 {% if q %}
   {% if errors %}<p class="note warn">{% for s, e in errors.items() %}{{ SOURCE_LABELS[s] }} didn't answer ({{ e }}). {% endfor %}</p>{% endif %}
   {% if results %}
-  <div class="srows">
-    {% for r in results %}{% set k = kind_of(r.category) %}
-    <a class="srow-hit" href="{{ ('/model/' ~ r.in_library) if r.in_library else r.href }}{{ ('&category=' ~ r.category|urlencode) if r.href.startswith('/add?') }}" style="--k: {{ k.color }}">
-      <span class="src src-{{ r.source }}">{{ SOURCE_LABELS[r.source] }}</span>
-      <span class="hname">{% if r.org %}<span class="org">{{ r.org }}/</span>{% endif %}{{ r.title }}</span>
-      <span class="kind">{{ icon(k.icon) }}{{ k.label }}{% if k.sub %} · {{ k.sub }}{% endif %}</span>
-      <span class="sub">{{ r.note }}</span>
-      <span class="sub num">{% if r.downloads %}{{ '{:,}'.format(r.downloads) }} ↓{% endif %}</span>
-      <span class="go">{% if r.in_library %}<span class="pill ok">in library</span>{% else %}{{ 'Pick files' if r.source in ('hf', 'ollama') else 'Add' }} <span class="arr" aria-hidden="true">→</span>{% endif %}</span>
-    </a>
-    {% endfor %}
-  </div>
+  {% include "_search_results.html" %}
   {% elif not errors %}<p class="empty">Nothing found for “{{ q }}”.</p>{% endif %}
 
 {% elif source %}

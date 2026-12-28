@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from . import db
 from . import fit as fitmod
-from .explore import guess_category
+from .explore import estimate_size, extract_capabilities, guess_category
 from .providers import OLLAMA_REGISTRY
 
 SOURCES = {"hf": "Hugging Face", "ollama": "Ollama", "modelscope": "ModelScope", "civitai": "Civitai"}
@@ -52,12 +52,16 @@ def civitai(http: Any, q: str, limit: int = 20, token: str | None = None) -> lis
         files = versions[0].get("files") or []
         size = sum(int(f.get("sizeKB") or 0) for f in files[:1]) * 1024
         mid = item["id"]
+        stats = item.get("stats") or {}
+        likes = int(stats.get("thumbsUpCount") or stats.get("favoriteCount") or 0)
+        updated = str(versions[0].get("publishedAt") or versions[0].get("createdAt") or "")
+        cat = CIVITAI_CATEGORY.get(item.get("type", ""), "image/checkpoints")
         out.append({"source": "civitai", "id": f"civitai.com/models/{mid}", "title": item.get("name") or str(mid),
                     "org": (item.get("creator") or {}).get("username", ""),
-                    "downloads": int((item.get("stats") or {}).get("downloadCount") or 0),
-                    "category": CIVITAI_CATEGORY.get(item.get("type", ""), "image/checkpoints"),
+                    "downloads": int(stats.get("downloadCount") or 0), "likes": likes, "updated": updated,
+                    "category": cat, "capabilities": extract_capabilities(item.get("name") or "", cat),
                     "note": " · ".join(x for x in (item.get("type", ""), versions[0].get("baseModel", "")) if x),
-                    "size": size, "href": f"/add?source={quote(f'civitai.com/models/{mid}')}"})
+                    "size": size, "size_estimated": False, "href": f"/add?source={quote(f'civitai.com/models/{mid}')}"})
     return out
 
 
@@ -72,16 +76,22 @@ def modelscope(http: Any, q: str, limit: int = 20) -> list[dict]:
         cat = next((MODELSCOPE_TASK[t] for t in tasks if t in MODELSCOPE_TASK), "")
         if not cat or cat == "llm/general":
             cat = guess_category(repo, "text-generation" if cat else None, ["gguf"] if "gguf" in repo.lower() else [])
+        is_gguf = "gguf" in repo.lower()
+        size, est = estimate_size(repo, is_gguf=is_gguf, category=cat)
         out.append({"source": "modelscope", "id": f"ms:{repo}", "title": m.get("Name", ""), "org": m.get("Path", ""),
-                    "downloads": int(m.get("Downloads") or 0), "category": cat, "note": ", ".join(tasks[:2]),
-                    "size": 0, "href": f"/add?source={quote('ms:' + repo)}"})
+                    "downloads": int(m.get("Downloads") or 0), "likes": int(m.get("Likes") or 0), "updated": "",
+                    "category": cat, "capabilities": extract_capabilities(repo, cat, tags=tasks, is_gguf=is_gguf),
+                    "note": ", ".join(tasks[:2]),
+                    "size": size, "size_estimated": est, "href": f"/add?source={quote('ms:' + repo)}"})
     return out
 
 
 def _ollama_hit(n: str) -> dict:
-    return {"source": "ollama", "id": f"ollama:{n}", "title": n, "org": "library", "downloads": 0,
-             "category": guess_category(n, None, ["gguf"]), "note": "", "size": 0,
-             "href": f"/add/ollama/{quote(n)}"}
+    cat = guess_category(n, None, ["gguf"])
+    return {"source": "ollama", "id": f"ollama:{n}", "title": n, "org": "library", "downloads": 0, "likes": 0,
+            "updated": "", "category": cat, "capabilities": extract_capabilities(n, cat, is_gguf=True),
+            "note": "", "size": 0, "size_estimated": False,
+            "href": f"/add/ollama/{quote(n)}"}
 
 
 def ollama_exact(http: Any, q: str) -> str:

@@ -69,11 +69,11 @@ FIELDS = [
           "Keeping current", lo=1, hi=24 * 90),
     Field("MODELLOCKER_AUTO_UPDATE", "auto_update_default", "bool", "Update new models automatically",
           "New models start on Auto-update (Hugging Face, Civitai and ModelScope; others start on Ask me) when "
-          "added from Add, Explore, the starter list, Discovered or an agent. Models already in the library keep "
+          "added from Add, Discover, the starter list, Watching or an agent. Models already in the library keep "
           "their choice.",
           "Keeping current"),
     Field("MODELLOCKER_WATCH_AUTHORS", "watch_authors", "list", "Publishers to watch",
-          "Hugging Face orgs or users, comma-separated. Their new models show under Discovered.", "Keeping current"),
+          "Hugging Face orgs or users, comma-separated. Their new models show under Watching.", "Keeping current"),
     Field("MODELLOCKER_NOTIFY_URL", "notify_url", "url", "Webhook for the update summary",
           "Slack, Discord or Mattermost incoming webhook, posted after each upstream check.", "Keeping current"),
 ]

@@ -130,14 +130,16 @@ def when(iso: str | None) -> str:
 
 
 def ago(iso: str | None) -> str:
-    """'today', '3 days ago', '2 months ago' for an ISO time."""
+    """'today', '3 days ago', '2 months ago' for an ISO time or date."""
     if not iso:
         return ""
     try:
-        d = datetime.now(timezone.utc) - datetime.fromisoformat(iso)
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
     except ValueError:
         return ""
-    days = d.days
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    days = (datetime.now(timezone.utc) - dt).days
     if days < 1:
         return "today"
     if days < 2:
@@ -301,10 +303,12 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         ctx.setdefault("AUTO_DEFAULT", settings.auto_update_default)
         ctx.setdefault("RUNNER_SPEC", machinesmod.spec(here))
         ctx.setdefault("MACHINES", machinesmod.all_machines(conn))
-        return templates.TemplateResponse(request, name, {"unseen": unseen, "running_jobs": running, "discovered_count": found,
+        resp = templates.TemplateResponse(request, name, {"unseen": unseen, "running_jobs": running, "discovered_count": found,
                                                           "side_usage": prune.usage(conn, settings),
                                                           "side": collmod.sidebar(conn),
                                                           "SELF": selfupdate.status(conn, settings.update_check), **ctx})
+        resp.headers.setdefault("Cache-Control", "no-cache")
+        return resp
 
     from fastapi.exceptions import RequestValidationError
     from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
@@ -511,6 +515,94 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
         resp.set_cookie("ail_view", view, max_age=365 * 86400, samesite="lax")
         return resp
 
+    def _search_sources(q: str, src: str, *, sort: str = "trending", gguf_only: bool = False,
+                        limit: int = 20, runner: fitmod.Runner | None = None,
+                        fleet: list[tuple[str, fitmod.Runner]] | None = None) -> tuple[list[dict], dict[str, str]]:
+        def hf() -> list[dict]:
+            out = []
+            for h in exploremod.search(conn, api_factory(), q, sort, gguf_only, limit=limit,
+                                       token=settings.hf_token):
+                note = " · ".join(x for x in ("GGUF" if h.gguf else "", "gated" if h.gated else "") if x)
+                out.append({"source": "hf", "id": h.id, "title": h.id.split("/", 1)[1], "org": h.id.split("/", 1)[0],
+                            "downloads": h.downloads, "likes": h.likes, "updated": h.modified,
+                            "category": h.category, "size": h.size, "size_estimated": h.size_estimated,
+                            "capabilities": h.capabilities, "note": note,
+                            "href": f"/explore/{h.id}", "in_library": h.in_library})
+            return out
+        results, errors = finder.search_all(q, list(finder.ALL_SOURCES) if src == "all" else [src], hf,
+                                            http_factory(), settings.civitai_token)
+        lvl_word = {"gpu": "GPU", "offload": "With RAM", "no": "Too big"}
+        if fleet and len(fleet) > 1:
+            n_cards = len(fleet)
+            for r in results:
+                sz = int(r.get("size") or 0)
+                if sz > 0:
+                    cat = r.get("category", "other")
+                    per = [(name, fitmod.level_for(cat, sz / 1e9, fr)) for name, fr in fleet]
+                    gpu_n = sum(1 for _, lv in per if lv == "gpu")
+                    off_n = sum(1 for _, lv in per if lv == "offload")
+                    prefix = "Estimated ~" if r.get("size_estimated") else ""
+                    detail = " · ".join(f"{name}: {lvl_word[lv]}" for name, lv in per)
+                    r["fit_tip"] = f"{prefix}{human(sz)} — {detail}"
+                    if gpu_n:
+                        r["fit"], r["fit_text"], r["fit_rank"] = "gpu", f"{gpu_n}/{n_cards} GPUs", str(200 + gpu_n)
+                    elif off_n:
+                        r["fit"], r["fit_text"], r["fit_rank"] = "offload", "With RAM", str(100 + off_n)
+                    else:
+                        r["fit"], r["fit_text"], r["fit_rank"] = "no", "Too big", "1"
+                else:
+                    r["fit"], r["fit_text"], r["fit_rank"], r["fit_tip"] = "unknown", "", "", ""
+        elif runner is not None:
+            rank_map = {"gpu": "3", "offload": "2", "no": "1"}
+            for r in results:
+                sz = int(r.get("size") or 0)
+                if sz > 0:
+                    lvl = fitmod.level_for(r.get("category", "other"), sz / 1e9, runner)
+                    r["fit"], r["fit_text"], r["fit_rank"] = lvl, lvl_word[lvl], rank_map[lvl]
+                    prefix = "Estimated ~" if r.get("size_estimated") else ""
+                    r["fit_tip"] = f"{prefix}{human(sz)} on {runner.name}"
+                else:
+                    r["fit"], r["fit_text"], r["fit_rank"], r["fit_tip"] = "unknown", "", "", ""
+        return results, errors
+
+    @app.get("/discover", response_class=HTMLResponse)
+    def discover_page(request: Request, q: str = "", src: str = "all", sort: str = "trending",
+                      gguf: bool = False, browse: bool = False, machine: str = "", fit: str = ""):
+        q = q.strip()
+        if q and finder.looks_like_source(q):
+            try:
+                s = sources.parse(q)
+            except ValueError:
+                s = None
+            if s is not None and s.source == "hf" and s.revision in ("", "main"):
+                return back(f"/explore/{quote(s.repo_id)}")
+            return back(f"/add?source={quote(q)}")
+        src = src if src in finder.SOURCES else "all"
+        sort = sort if sort in exploremod.SORTS else "trending"
+        if browse and not q:
+            src = "hf"
+        all_mc = machinesmod.all_machines(conn)
+        gpu_options = [(mc["name"], machinesmod.gpu_label(mc)) for mc in all_mc]
+        picked = machinesmod.by_name(conn, machine) if machine else None
+        machine = picked["name"] if picked is not None else ""
+        fit_mode = fit if fit in ("gpu", "runs", "all") else ("gpu" if machine else "all")
+        fleet = [(mc["name"], machinesmod.runner(mc)) for mc in all_mc] if picked is None and len(all_mc) > 1 else None
+        target_runner = machinesmod.runner(picked) if picked is not None else runner_for(request)
+        fit_label = (machinesmod.gpu_label(picked) if picked is not None
+                     else (f"all {len(all_mc)} registered cards" if fleet else machinesmod.gpu_label(machinesmod.current(conn, request))))
+        filtering = bool(machine and fit_mode != "all")
+        results, errors, total_before_fit = [], {}, 0
+        if q or browse:
+            results, errors = _search_sources(q, src, sort=sort, gguf_only=gguf,
+                                              limit=60 if filtering else 20, runner=target_runner, fleet=fleet)
+            total_before_fit = len(results)
+            if filtering:
+                allow = ("gpu",) if fit_mode == "gpu" else ("gpu", "offload")
+                results = [r for r in results if r.get("fit") in allow]
+        return render(request, "discover.html", q=q, src=src, sort=sort, gguf=gguf, browse=browse,
+                      machine=machine, fit_mode=fit_mode, fit_label=fit_label, total_before_fit=total_before_fit,
+                      GPU_OPTIONS=gpu_options, results=results, errors=errors, SOURCE_LABELS=finder.SOURCES)
+
     @app.get("/add", response_class=HTMLResponse)
     def add_form(request: Request, error: str = "", q: str = "", src: str = "all", source: str = "", category: str = ""):
         q = q.strip()
@@ -525,17 +617,8 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
                 # quietly mean "download the whole repo".
                 return back(f"/explore/{quote(s.repo_id)}")
         src = src if src in finder.SOURCES else "all"
-        results, errors = [], {}
-        if q:
-            def hf() -> list[dict]:
-                return [{"source": "hf", "id": h.id, "title": h.id.split("/", 1)[1], "org": h.id.split("/", 1)[0],
-                         "downloads": h.downloads, "category": h.category, "size": 0,
-                         "note": " · ".join(x for x in ("GGUF" if h.gguf else "", "gated" if h.gated else "") if x),
-                         "href": f"/explore/{h.id}", "in_library": h.in_library}
-                        for h in exploremod.search(conn, api_factory(), q, "trending", False, limit=20,
-                                                   token=settings.hf_token)]
-            results, errors = finder.search_all(q, list(finder.ALL_SOURCES) if src == "all" else [src], hf,
-                                                http_factory(), settings.civitai_token)
+        here = machinesmod.current(conn, request)
+        results, errors = _search_sources(q, src, runner=machinesmod.runner(here)) if q else ([], {})
         if source and not category:
             try:
                 s = sources.parse(source)
@@ -545,7 +628,7 @@ def create_app(settings: Settings, *, start_worker: bool = True, api_factory: Ca
             except Exception:  # noqa: BLE001 - offline or unknown: the user picks
                 pass
         return render(request, "add.html", error=error, q=q, src=src, results=results, errors=errors,
-                      SOURCE_LABELS=finder.SOURCES, source=source, category=category,
+                      fit_label=machinesmod.gpu_label(here), SOURCE_LABELS=finder.SOURCES, source=source, category=category,
                       HF_TOKEN_SET=bool(settings.hf_token), CIVITAI_TOKEN_SET=bool(settings.civitai_token))
 
     @app.get("/add/ollama/{name}", response_class=HTMLResponse)

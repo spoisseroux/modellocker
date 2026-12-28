@@ -34,7 +34,8 @@ try { const r = document.documentElement, t = localStorage.getItem("ml-theme"), 
   <label for="navt" class="navbtn" aria-hidden="true"><span></span><span></span><span></span></label>
   <div class="drawer"><div class="drawer-in">
   <nav>
-    <a href="/" class="{{ 'on' if path == '/' or path.startswith('/model') }}">{{ icon('library') }} Library</a>
+    <a href="/" class="{{ 'on' if path == '/' or path.startswith('/model') }}" data-keep-state="library">{{ icon('library') }} Library</a>
+    <a href="/discover" class="{{ 'on' if path == '/discover' or path.startswith('/explore') }}" data-keep-state="discover">{{ icon('search') }} Discover</a>
     <a href="/import" class="{{ 'on' if path.startswith('/import') }}">{{ icon('import') }} Import</a>
     <a href="/connect" class="{{ 'on' if path.startswith('/connect') }}">{{ icon('connect') }} Connect</a>
     <a href="/machines" class="{{ 'on' if path.startswith('/machines') }}">{{ icon('machine') }} Machines</a>
@@ -44,7 +45,7 @@ try { const r = document.documentElement, t = localStorage.getItem("ml-theme"), 
     {% for c in side.collections %}<a href="/?collection={{ c.slug }}" class="{{ 'on' if request.query_params.get('collection') == c.slug }}">{{ icon('collection') }} {{ c.name }}<span class="n">{{ c.n }}</span></a>{% endfor %}{% endif %}
     <div class="sect">Keep current</div>
     <a href="/updates" class="{{ 'on' if path.startswith('/updates') }}">{{ icon('updates') }} Updates{% if unseen %}<span class="count">{{ unseen }}</span>{% endif %}</a>
-    <a href="/discovered" class="{{ 'on' if path.startswith('/discovered') }}">{{ icon('discover') }} Discovered{% if discovered_count %}<span class="count">{{ discovered_count }}</span>{% endif %}</a>
+    <a href="/discovered" class="{{ 'on' if path.startswith('/discovered') }}">{{ icon('discover') }} Watching{% if discovered_count %}<span class="count">{{ discovered_count }}</span>{% endif %}</a>
     <a href="/jobs" class="{{ 'on' if path.startswith('/jobs') }}">{{ icon('activity') }} Activity{% if running_jobs %}<span class="count">{{ running_jobs }}</span>{% endif %}</a>
     <a href="/storage" class="{{ 'on' if path.startswith('/storage') }}">{{ icon('storage') }} Storage</a>
     <a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">{{ icon('settings') }} Settings</a>

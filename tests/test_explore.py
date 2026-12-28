@@ -102,6 +102,101 @@ def test_explore_pages_and_add_pins_commit(tmp_path):
     assert "in library" in c.get("/add?q=coder&src=hf").text
 
 
+def test_discover_nav_browse_and_filters(tmp_path):
+    s = Settings(root=tmp_path / "lib", db_path=tmp_path / "d" / "r.sqlite3", runner_name="pc")
+    api = Api()
+    app = create_app(s, start_worker=False, api_factory=lambda: api, download=None,
+                     http_factory=lambda: Http(tiny_gguf() + b"\0" * 100))
+    c = TestClient(app, base_url="http://lib.test")
+
+    # Empty /discover makes no outbound API calls and shows the sidebar link directly under Library
+    empty_resp = c.get("/discover")
+    assert empty_resp.headers.get("cache-control") == "no-cache"
+    empty = empty_resp.text
+    assert api.calls == []
+    assert empty.index('href="/"') < empty.index('href="/discover"') < empty.index('href="/import"')
+    assert '<a href="/discover" class="on" data-keep-state="discover">' in empty
+    assert '<a href="/discovered" class="on">' not in empty
+
+    # /discovered (labelled "Watching") stays distinct from /discover
+    disc = c.get("/discovered").text
+    assert '<a href="/discovered" class="on">' in disc and "<h1>Watching</h1>" in disc
+    assert '<a href="/discover" class="on"' not in disc
+
+    # Browsing trending/popular on Hugging Face and applying sort + GGUF filters
+    browsed = c.get("/discover?src=hf&sort=downloads&browse=1").text
+    assert "Coder-9B-GGUF" in browsed and 'data-sort-col="likes"' in browsed
+    assert 'data-col="likes" data-sort-val="40" class="sub num">40</td>' in browsed
+    assert 'data-col-toggle="updated"' in browsed and 'data-col="updated" data-sort-val="2026-12-01T00:00:00" class="sub num" title="2026-12-01">' in browsed
+    assert "days ago" in browsed or "today" in browsed or "yesterday" in browsed or "months ago" in browsed
+    assert api.calls[-1]["sort"] == "downloads" and "search" not in api.calls[-1]
+
+    filtered = c.get("/discover?q=coder&src=hf&sort=likes&gguf=1").text
+    assert "Coder-9B-GGUF" in filtered
+    assert api.calls[-1]["search"] == "coder" and api.calls[-1]["sort"] == "likes" and api.calls[-1]["filter"] == "gguf"
+
+    # Exploring a repo highlights Discover in the sidebar and links back to Discover
+    repo_page = c.get("/explore/unsloth/Coder-9B-GGUF").text
+    assert '<a href="/discover" class="on" data-keep-state="discover">' in repo_page
+    assert 'href="/discover?src=hf&amp;q=Coder-9B-GGUF"' in repo_page or 'href="/discover?src=hf&q=Coder-9B-GGUF"' in repo_page
+
+
+def test_discover_gpu_dropdown_fit_filter_and_capabilities(tmp_path):
+    from modellocker import machines as machinesmod
+    s = Settings(root=tmp_path / "lib", db_path=tmp_path / "d" / "r.sqlite3", runner_name="bigbox",
+                 runner_vram_gb=24, runner_ram_gb=64)
+
+    class MultiSizeApi(Api):
+        def list_models(self, **kw):
+            self.calls.append(kw)
+            return [
+                SimpleNamespace(id="unsloth/Small-8B-Instruct-GGUF", downloads=5000, likes=120,
+                                pipeline_tag="text-generation", last_modified="2026-12-20T12:00:00+00:00",
+                                gated=False, tags=["gguf", "conversational", "reasoning"],
+                                gguf={"total": 8_000_000_000, "chat_template": "<tools><tool_call></tool_call>"}),
+                SimpleNamespace(id="unsloth/Huge-70B-GGUF", downloads=9000, likes=300,
+                                pipeline_tag="text-generation", last_modified="2026-12-19T12:00:00+00:00",
+                                gated=False, tags=["gguf"],
+                                gguf={"total": 70_000_000_000}),
+                SimpleNamespace(id="Qwen/Qwen3-14B", downloads=4000, likes=80,
+                                pipeline_tag="image-text-to-text", last_modified="2026-12-18T12:00:00+00:00",
+                                gated=False, tags=["vision"],
+                                safetensors={"parameters": {"BF16": 14_000_000_000}}),
+            ]
+
+    app = create_app(s, start_worker=False, api_factory=MultiSizeApi, download=None,
+                     http_factory=lambda: Http(tiny_gguf() + b"\0" * 100))
+    machinesmod.save(app.state.conn, "smallbox", 11.8, 16.5, gpu="GTX 1080 Ti")
+    c = TestClient(app, base_url="http://lib.test")
+
+    # Size and capability helpers
+    sz_gguf, est = explore.estimate_size("x/y", gguf={"total": 10_000_000_000})
+    assert est and 6_000_000_000 <= sz_gguf <= 6_500_000_000
+    sz_st, _ = explore.estimate_size("x/y", safetensors={"parameters": {"BF16": 8_000_000_000, "FP8": 2_000_000_000}})
+    assert sz_st == 18_000_000_000
+
+    # Dropdown lists registered cards; filtering to smallbox (11.8 GB) keeps 8B GGUF and hides 70B GGUF & 28 GB BF16
+    page = c.get("/discover?src=hf&browse=1&machine=smallbox").text
+    assert "GTX 1080 Ti (11.8 GB) — smallbox" in page and "24 GB GPU — bigbox" in page
+    assert "Small-8B-Instruct-GGUF" in page
+    assert "Huge-70B-GGUF" not in page and "Qwen3-14B" not in page
+    assert "1 of 3 results fit on" in page
+    # Capability color-dot tags rendered for Small-8B, with sortable header and filter bar hooks
+    assert "cap-tag cap-tools" in page and "cap-tag cap-reasoning" in page and "cap-tag cap-gguf" in page
+    assert 'data-sort-col="capabilities" data-sort-type="caps"' in page and 'data-cap-filters' in page
+
+    # No card filter selected: shows all models with fleet-aware fit badges across registered cards
+    fleet_page = c.get("/discover?src=hf&browse=1").text
+    assert "All models (no card filter)" in fleet_page
+    assert "2/2 GPUs" in fleet_page and "With RAM" in fleet_page
+    assert "bigbox: GPU" in fleet_page and "smallbox: GPU" in fleet_page
+
+    # fit=all shows all models with fit badges for smallbox
+    all_page = c.get("/discover?src=hf&browse=1&machine=smallbox&fit=all").text
+    assert "Small-8B-Instruct-GGUF" in all_page and "Huge-70B-GGUF" in all_page and "Qwen3-14B" in all_page
+    assert "cap-tag cap-vision" in all_page and "Too big" in all_page
+
+
 def test_agent_finds_inspects_and_adds_a_quant(tmp_path):
     from modellocker import agent
     from tests.test_agent import rpc

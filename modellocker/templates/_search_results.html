@@ -1,0 +1,72 @@
+{% from "_icons.html" import icon %}
+{% set cols = [
+  ('source', 'Source', true),
+  ('kind', 'Kind', true),
+  ('capabilities', 'Capabilities', true),
+  ('fits', 'Fits', true),
+  ('details', 'Details', false),
+  ('likes', 'Likes', true),
+  ('downloads', 'Downloads', true),
+  ('updated', 'Updated', true),
+  ('size', 'Size', false),
+] %}
+{% set fit_rank = {'gpu': '3', 'offload': '2', 'no': '1'} %}
+{% set fit_text = {'gpu': 'GPU', 'offload': 'With RAM', 'no': 'Too big'} %}
+<div class="results-wrap" data-search-table>
+  <div class="results-bar">
+    <span class="sub" data-result-count>
+      {% if machine and fit_mode != 'all' and total_before_fit is defined and total_before_fit > results|length %}
+        {{ results|length }} of {{ total_before_fit }} result{{ 's' if total_before_fit != 1 }} fit on <b>{{ fit_label }}</b>
+      {% else %}
+        {{ results|length }} result{{ 's' if results|length != 1 }}{% if fit_label %} · fit for {{ fit_label }}{% endif %}
+      {% endif %}
+    </span>
+    <details class="colpick">
+      <summary class="btn ghost small">{{ icon('settings') }} Columns</summary>
+      <div class="pop colpick-pop">
+        <div class="colpick-title">Visible columns</div>
+        {% for key, label, default_on in cols %}
+        <label class="check"><input type="checkbox" data-col-toggle="{{ key }}" data-default="{{ '1' if default_on else '0' }}" {{ 'checked' if default_on }}> {{ label }}</label>
+        {% endfor %}
+        <button type="button" class="ghost small colpick-reset" data-col-reset>Reset</button>
+      </div>
+    </details>
+  </div>
+  <div class="cap-filters" data-cap-filters hidden></div>
+  <div class="table-wrap">
+    <table class="list search-table">
+      <thead>
+        <tr>
+          <th data-col="source" aria-sort="none"><button type="button" class="col-sort" data-sort-col="source" data-sort-type="text">Source<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="model" aria-sort="none"><button type="button" class="col-sort" data-sort-col="model" data-sort-type="text">Model<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="kind" aria-sort="none"><button type="button" class="col-sort" data-sort-col="kind" data-sort-type="text">Kind<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="capabilities" aria-sort="none"><button type="button" class="col-sort" data-sort-col="capabilities" data-sort-type="caps">Capabilities<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="fits" class="num" aria-sort="none"><button type="button" class="col-sort" data-sort-col="fits" data-sort-type="num">Fits<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="details" aria-sort="none" hidden><button type="button" class="col-sort" data-sort-col="details" data-sort-type="text">Details<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="likes" class="num" aria-sort="none"><button type="button" class="col-sort" data-sort-col="likes" data-sort-type="num">Likes<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="downloads" class="num" aria-sort="none"><button type="button" class="col-sort" data-sort-col="downloads" data-sort-type="num">Downloads<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="updated" class="num" aria-sort="none"><button type="button" class="col-sort" data-sort-col="updated" data-sort-type="date">Updated<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="size" class="num" aria-sort="none" hidden><button type="button" class="col-sort" data-sort-col="size" data-sort-type="num">Size<span class="sort-ind" aria-hidden="true"></span></button></th>
+          <th data-col="action" class="num"><span class="sr-only">Action</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in results %}{% set k = kind_of(r.category) %}{% set dest = ('/model/' ~ r.in_library) if r.in_library else (r.href ~ ('&category=' ~ r.category|urlencode if r.href.startswith('/add?') else '')) %}{% set caps = r.capabilities or [] %}
+        <tr class="srow-hit" data-caps="{{ caps|map(attribute=0)|join(',') }}" style="--k: {{ k.color }}">
+          <td data-col="source" data-sort-val="{{ SOURCE_LABELS[r.source]|lower }}" class="src src-{{ r.source }}">{{ SOURCE_LABELS[r.source] }}</td>
+          <td data-col="model" data-sort-val="{{ ((r.org ~ '/' if r.org else '') ~ r.title)|lower }}" class="hname"><a class="row-link" href="{{ dest }}">{% if r.org %}<span class="org">{{ r.org }}/</span>{% endif %}{{ r.title }}</a></td>
+          <td data-col="kind" data-sort-val="{{ (k.label ~ (' ' ~ k.sub if k.sub else ''))|lower }}"><span class="kind">{{ icon(k.icon) }}{{ k.label }}{% if k.sub %} · {{ k.sub }}{% endif %}</span></td>
+          <td data-col="capabilities" data-sort-val="{{ caps|map(attribute=0)|join(',') }}">{% if caps %}<div class="cap-cluster">{% for slug, label in caps %}<span class="cap-tag cap-{{ slug }}" data-cap="{{ slug }}" data-cap-label="{{ label }}" title="Filter by {{ label }}"><i class="cap-dot" aria-hidden="true"></i>{{ label }}</span>{% endfor %}</div>{% endif %}</td>
+          <td data-col="fits" data-sort-val="{{ r.fit_rank if r.fit_rank is defined else fit_rank.get(r.fit, '') }}" class="num">{% if r.fit in fit_text %}<span class="pill fit-badge fit-{{ r.fit }}"{% if r.fit_tip %} title="{{ r.fit_tip }}"{% endif %}>{{ r.fit_text or fit_text[r.fit] }}</span>{% endif %}</td>
+          <td data-col="details" data-sort-val="{{ (r.note or '')|lower }}" class="sub" hidden>{{ r.note }}</td>
+          <td data-col="likes" data-sort-val="{{ r.likes or '' }}" class="sub num">{% if r.likes %}{{ '{:,}'.format(r.likes) }}{% endif %}</td>
+          <td data-col="downloads" data-sort-val="{{ r.downloads or '' }}" class="sub num">{% if r.downloads %}{{ '{:,}'.format(r.downloads) }} ↓{% endif %}</td>
+          <td data-col="updated" data-sort-val="{{ r.updated or '' }}" class="sub num"{% if r.updated %} title="{{ r.updated[:10] }}"{% endif %}>{{ ago(r.updated) }}</td>
+          <td data-col="size" data-sort-val="{{ r.size or '' }}" class="sub num" hidden>{% if r.size %}{{ '~' if r.size_estimated }}{{ r.size|human }}{% endif %}</td>
+          <td data-col="action" class="go">{% if r.in_library %}<span class="pill ok">in library</span>{% else %}{{ 'Pick files' if r.source in ('hf', 'ollama') else 'Add' }} <span class="arr" aria-hidden="true">→</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

@@ -52,7 +52,7 @@ who can get in.
 | `MODELLOCKER_HINTS` | `modellocker.env`, *Settings page* | 1 | tooltips that explain terms like Q4_K_M, Offload and mmproj, 0 = off |
 | `MODELLOCKER_ACCENT` | `modellocker.env`, *Settings page* | graphite | default accent colour: graphite, violet, cobalt or berry. Each browser can pick its own, or any hue, under Settings → Appearance |
 | `MODELLOCKER_AUTO_UPDATE` | `modellocker.env`, *Settings page* | 0 | 1: models you add start on *Auto-update* ([keeping current](keeping-current.md)) |
-| `MODELLOCKER_WATCH_AUTHORS` | `modellocker.env`, *Settings page* | | Hugging Face orgs whose new releases show under Discovered |
+| `MODELLOCKER_WATCH_AUTHORS` | `modellocker.env`, *Settings page* | | Hugging Face orgs whose new releases show under Watching |
 | `MODELLOCKER_NOTIFY_URL` | `modellocker.env`, *Settings page* | | incoming webhook for the weekly summary (Slack, Discord, Mattermost) |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | `modellocker.env` | | for gated repos and some Civitai files |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `modellocker.env` | | keys for `MODELLOCKER_S3_URL` |

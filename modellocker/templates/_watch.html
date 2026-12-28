@@ -2,7 +2,7 @@
 {%- if org -%}{% set on = watching(org) %}
 <form method="post" action="/watch" class="inline watch" data-inline-toggle>
   <input type="hidden" name="org" value="{{ org }}"><input type="hidden" name="on" value="{{ '0' if on else '1' }}">
-  <button class="ghost small{{ ' on' if on }}" {{ 'disabled' if WATCH_LOCKED }} title="{% if WATCH_LOCKED %}Set by MODELLOCKER_WATCH_AUTHORS{% elif on %}Stop showing {{ org }}'s new models under Discovered{% else %}Show {{ org }}'s new models under Discovered{% endif %}">{{ ('Watching ' if on else 'Watch ') ~ org }}</button>
+  <button class="ghost small{{ ' on' if on }}" {{ 'disabled' if WATCH_LOCKED }} title="{% if WATCH_LOCKED %}Set by MODELLOCKER_WATCH_AUTHORS{% elif on %}Stop showing {{ org }}'s new models under Watching{% else %}Show {{ org }}'s new models under Watching{% endif %}">{{ ('Watching ' if on else 'Watch ') ~ org }}</button>
 </form>
 {%- endif -%}
 {%- endmacro %}

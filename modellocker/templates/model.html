@@ -34,7 +34,7 @@
     <form method="post" action="/model/{{ m.id }}/download" class="inline">
       <button class="{{ 'ghost' if revs }}">{{ 'Get newest revision' if revs else 'Download' }}</button>
     </form>{% endif %}
-    {% if m.status == 'discovered' %}<form method="post" action="/model/{{ m.id }}/dismiss" class="inline" data-confirm="Dismiss {{ m.name }}?" data-confirm-body="It leaves Discovered and isn't suggested again." data-confirm-ok="Dismiss" data-confirm-danger><button class="ghost">Dismiss</button></form>{% endif %}
+    {% if m.status == 'discovered' %}<form method="post" action="/model/{{ m.id }}/dismiss" class="inline" data-confirm="Dismiss {{ m.name }}?" data-confirm-body="It leaves Watching and isn't suggested again." data-confirm-ok="Dismiss" data-confirm-danger><button class="ghost">Dismiss</button></form>{% endif %}
   </div>
 </div>
 

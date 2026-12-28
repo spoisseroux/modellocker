@@ -3,7 +3,7 @@
 ## Upstream checks
 
 Every `MODELLOCKER_WATCH_HOURS` (default weekly) the archive checks each tracked model for a new revision, removal,
-gating or a license change, and lists new releases from `MODELLOCKER_WATCH_AUTHORS` under **Discovered**.
+gating or a license change, and lists new releases from `MODELLOCKER_WATCH_AUTHORS` under **Watching**.
 `MODELLOCKER_NOTIFY_URL` receives a short summary. What happens to a new revision depends on the model's
 **Updates** choice.
 
@@ -34,7 +34,7 @@ Each model page has an **Updates** panel with three choices (the add forms offer
 While a model downloads or updates, its card shows a spinner in the corner and the version you have keeps working.
 
 **Update new models automatically** on the Settings page (`MODELLOCKER_AUTO_UPDATE=1`) makes *Auto-update* the
-starting choice for models you add (Add, Explore, the starter list, Discovered, agents); models already in the
+starting choice for models you add (Add, Discover, the starter list, Watching, agents); models already in the
 library keep theirs. A registry rebuilt from the manifests starts every model on Ask me. Agents use
 `set_auto_update`, `lock_model`, `skip_update`, or `auto_update` / `lock` on `add_model`.
 

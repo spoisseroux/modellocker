@@ -68,6 +68,16 @@ def test_search_every_source(tmp_path):
     assert r.status_code == 303 and r.headers["location"] == "/explore/Qwen/Qwen3-8B-GGUF"
     form = c.get("/add?source=Qwen/Qwen3-8B-GGUF").text
     assert 'name="source" value="Qwen/Qwen3-8B-GGUF"' in form and '<option value="llm/general" selected>llm/general' in form
+    # /discover supports the same multi-source search, labeled columns and direct-source redirects
+    dpage = c.get("/discover?q=qwen3").text
+    assert 'href="/add/ollama/qwen3"' in dpage and dpage.count('href="/add/ollama/qwen3"') == 1
+    assert "Qwen3-8B-GGUF" in dpage and "Sharp XL" not in dpage
+    assert 'data-sort-col="source"' in dpage and 'data-col-toggle="size"' in dpage
+    assert "Sharp XL" in c.get("/discover?q=qwen3&src=civitai").text
+    dr = c.get("/discover?q=Qwen/Qwen3-8B-GGUF", follow_redirects=False)
+    assert dr.status_code == 303 and dr.headers["location"] == "/explore/Qwen/Qwen3-8B-GGUF"
+    dr2 = c.get("/discover?q=civitai.com/models/11", follow_redirects=False)
+    assert dr2.status_code == 303 and dr2.headers["location"] == "/add?source=civitai.com/models/11"
 
 
 def test_ollama_falls_back_to_the_registry(tmp_path):

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Discover{% endblock %}
+{% block body %}
+{%- set m_qs = ('&machine=' ~ machine|urlencode if machine else '') ~ ('&fit=' ~ fit_mode if machine and fit_mode != 'gpu' else '') -%}
+<div class="page-head"><div><h1>Discover</h1>
+  <p class="lede">Search Hugging Face, Ollama and ModelScope at once, Civitai on its own, or browse popular models.</p></div></div>
+
+<form method="get" action="/discover" class="finder">
+  <div class="search big">{{ icon('search') }}
+    <input name="q" value="{{ q }}" placeholder="Search, e.g. qwen coder, or paste a link or org/name"
+      aria-label="Search or paste a link" autofocus></div>
+  <input type="hidden" name="src" value="{{ src }}">
+  {% if sort != 'trending' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+  {% if gguf %}<input type="hidden" name="gguf" value="1">{% endif %}
+  {% if machine %}<input type="hidden" name="machine" value="{{ machine }}">{% endif %}
+  {% if machine and fit_mode != 'gpu' %}<input type="hidden" name="fit" value="{{ fit_mode }}">{% endif %}
+  <div class="seg" aria-label="Where to search">
+    {% for key, label in [('all', 'All')] + SOURCE_LABELS.items()|list %}
+    {%- set qs = 'src=' ~ key ~ ('&q=' ~ q|urlencode if q else '') ~ ('&sort=' ~ sort if sort != 'trending' and key in ('all', 'hf') else '') ~ ('&gguf=1' if gguf and key in ('all', 'hf') else '') ~ ('&browse=1' if browse and not q and key == 'hf' else '') ~ m_qs -%}
+    <a href="?{{ qs }}" class="{{ 'on' if src == key }}">{{ label }}</a>{% endfor %}
+  </div>
+</form>
+
+<div class="toolbar discover-bar">
+  <form method="get" action="/discover" class="gpu-filter">
+    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    {% if src != 'all' %}<input type="hidden" name="src" value="{{ src }}">{% endif %}
+    {% if sort != 'trending' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    {% if gguf %}<input type="hidden" name="gguf" value="1">{% endif %}
+    {% if browse and not q %}<input type="hidden" name="browse" value="1">{% endif %}
+    <label for="discover-gpu" class="gpu-filter-lbl">{{ icon('chip') }}<span>Card</span></label>
+    <select id="discover-gpu" name="machine" onchange="this.form.submit()" aria-label="Filter by registered graphics card">
+      <option value="">All models (no card filter)</option>
+      {% for name, label in GPU_OPTIONS %}
+      <option value="{{ name }}" {{ 'selected' if name == machine }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button class="ghost small">Apply</button></noscript>
+  </form>
+  {% if machine %}
+  <div class="seg" aria-label="Fit level">
+    {%- set fbase = 'src=' ~ src ~ ('&q=' ~ q|urlencode if q else '') ~ ('&sort=' ~ sort if sort != 'trending' else '') ~ ('&gguf=1' if gguf else '') ~ ('&browse=1' if browse and not q else '') ~ '&machine=' ~ machine|urlencode -%}
+    <a href="?{{ fbase }}&fit=gpu" class="{{ 'on' if fit_mode == 'gpu' }}">Fits GPU</a>
+    <a href="?{{ fbase }}&fit=runs" class="{{ 'on' if fit_mode == 'runs' }}">GPU + RAM</a>
+    <a href="?{{ fbase }}&fit=all" class="{{ 'on' if fit_mode == 'all' }}">All</a>
+  </div>
+  {% endif %}
+  {% if (q or browse) and src in ('all', 'hf') %}
+  <div class="seg" aria-label="Hugging Face sort">
+    {% for key, label in [('trending', 'Trending'), ('downloads', 'Downloads'), ('likes', 'Likes'), ('recent', 'Recent')] %}
+    {%- set qs = 'src=' ~ src ~ ('&q=' ~ q|urlencode if q else '') ~ '&sort=' ~ key ~ ('&gguf=1' if gguf else '') ~ ('&browse=1' if browse and not q else '') ~ m_qs -%}
+    <a href="?{{ qs }}" class="{{ 'on' if sort == key }}">{{ label }}</a>{% endfor %}
+  </div>
+  <div class="seg" aria-label="Format">
+    {%- set base_qs = 'src=' ~ src ~ ('&q=' ~ q|urlencode if q else '') ~ ('&sort=' ~ sort if sort != 'trending' else '') ~ ('&browse=1' if browse and not q else '') ~ m_qs -%}
+    <a href="?{{ base_qs }}" class="{{ 'on' if not gguf }}">All formats</a>
+    <a href="?{{ base_qs }}&gguf=1" class="{{ 'on' if gguf }}">GGUF only</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if q or browse %}
+  {% if errors %}<p class="note warn">{% for s, e in errors.items() %}{{ SOURCE_LABELS[s] }} didn't answer ({{ e }}). {% endfor %}</p>{% endif %}
+  {% if results %}
+  {% include "_search_results.html" %}
+  {% elif machine and total_before_fit %}
+  {%- set fbase = 'src=' ~ src ~ ('&q=' ~ q|urlencode if q else '') ~ ('&sort=' ~ sort if sort != 'trending' else '') ~ ('&gguf=1' if gguf else '') ~ ('&browse=1' if browse and not q else '') ~ '&machine=' ~ machine|urlencode -%}
+  <p class="empty">None of the {{ total_before_fit }} result{{ 's' if total_before_fit != 1 }} fit on <b>{{ fit_label }}</b>.
+    {% if fit_mode == 'gpu' %}<a href="?{{ fbase }}&fit=runs">Include RAM offload</a> · {% endif %}<a href="?{{ fbase }}&fit=all">Show all</a></p>
+  {% elif not errors %}<p class="empty">{% if q %}Nothing found for “{{ q }}”.{% else %}No models returned.{% endif %}</p>{% endif %}
+{% else %}
+<div class="ways">
+  <a class="way" href="/discover?src=hf&sort=trending&browse=1{{ m_qs }}">{{ icon('search') }}<b>Trending on Hugging Face</b><span>Browse popular models sorted by trending, downloads, likes or recent</span></a>
+  <a class="way" href="/starter">{{ icon('shield') }}<b>Starter list</b><span>Open models we checked by hand, with fit and speed for your machine</span></a>
+</div>
+<p class="hint">Need to add a specific link or file URL directly? Use <a href="/add">Add model</a>, or paste it straight into the search box above.</p>
+{% endif %}
+{% endblock %}

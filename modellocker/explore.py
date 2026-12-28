@@ -19,7 +19,95 @@ from .fetch import is_weight
 QUANT = re.compile(r"(?i)(?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4(?:_MOE)?|TQ\d_\d)(?=[-.])")
 EXTRA = re.compile(r"(?i)mmproj|imatrix|(^|[/_-])mtp[-_.]|draft|dspark|engram")   # not a main model file
 SORTS = {"trending": "trending_score", "downloads": "downloads", "likes": "likes", "recent": "last_modified"}
-EXPAND = ["downloads", "likes", "pipeline_tag", "lastModified", "gated", "tags", "library_name"]
+EXPAND = ["downloads", "likes", "pipeline_tag", "lastModified", "gated", "tags", "library_name", "gguf", "safetensors"]
+
+DTYPE_BYTES = {
+    "F64": 8.0, "I64": 8.0, "U64": 8.0,
+    "F32": 4.0, "I32": 4.0, "U32": 4.0,
+    "F16": 2.0, "BF16": 2.0, "I16": 2.0, "U16": 2.0,
+    "F8_E4M3": 1.0, "F8_E5M2": 1.0, "FP8": 1.0, "I8": 1.0, "U8": 1.0,
+    "I4": 0.5, "U4": 0.5, "Q4": 0.5,
+}
+GGUF_Q4_BPP = 0.62          # Q4_K_M is ~0.62 bytes per parameter (weights + quant scales)
+
+
+def estimate_size(repo_id: str, *, gguf: Any = None, safetensors: Any = None,
+                  is_gguf: bool = False, category: str = "") -> tuple[int, bool]:
+    """Estimate a repo's runnable weight size in bytes from list_models metadata. -> (bytes, is_estimated)."""
+    if isinstance(gguf, dict) and gguf.get("total"):
+        return int(float(gguf["total"]) * GGUF_Q4_BPP), True
+    if safetensors:
+        params = safetensors.get("parameters") if isinstance(safetensors, dict) else getattr(safetensors, "parameters", None)
+        if isinstance(params, dict) and params:
+            total_b = sum(float(n or 0) * DTYPE_BYTES.get(str(dt).upper(), 2.0) for dt, n in params.items())
+            if total_b > 0:
+                return int(total_b), True
+        total = safetensors.get("total") if isinstance(safetensors, dict) else getattr(safetensors, "total", None)
+        if total:
+            return int(float(total) * 2.0), True
+    m = fitmod.TOTAL_RE.search(repo_id or "")
+    if m:
+        params_b = float(m.group(1))
+        if is_gguf or "gguf" in (repo_id or "").lower():
+            return int(params_b * GGUF_Q4_BPP * 1e9), True
+        if category.startswith("llm"):
+            return int(params_b * 2.0 * 1e9), True
+    return 0, False
+
+
+CAP_LABELS = {
+    "tools": "Tools", "vision": "Vision", "reasoning": "Reasoning", "coding": "Coding",
+    "chat": "Chat", "image": "Image", "video": "Video", "audio": "Audio",
+    "embedding": "Embedding", "gguf": "GGUF", "gated": "Gated",
+}
+
+
+def extract_capabilities(repo_id: str, category: str, *, pipeline: str = "", tags: list[str] | None = None,
+                         gguf: Any = None, is_gguf: bool = False, gated: bool = False) -> list[tuple[str, str]]:
+    """Derive compact model capability tags [(slug, label), ...] from metadata."""
+    low_tags = {str(t).lower() for t in (tags or [])}
+    name = (repo_id or "").lower()
+    tpl = str(gguf.get("chat_template") or "").lower() if isinstance(gguf, dict) else ""
+    found: list[str] = []
+
+    def add(slug: str) -> None:
+        if slug not in found:
+            found.append(slug)
+
+    if (any(k in low_tags for k in ("tool-use", "tool_use", "function-calling", "function_calling", "tools"))
+            or re.search(r"tool[-_]?call|function[-_]?call", name)
+            or any(k in tpl for k in ("tool_calls", "<tool_call>", "<tools>", "tool_call"))):
+        add("tools")
+    if (pipeline in ("image-text-to-text", "any-to-any") or category == "llm/vision"
+            or any(k in low_tags for k in ("vision", "vlm", "multimodal", "image-text-to-text"))
+            or any("vl" in t.split("_") or "vl" in t.split("-") for t in low_tags)
+            or re.search(r"(?:^|[-_/])(vl|vlm|vision|llava)(?:$|[-_/])", name)
+            or "image_url" in tpl or "<|vision_start|>" in tpl):
+        add("vision")
+    if (category == "llm/reasoning"
+            or any(k in low_tags for k in ("reasoning", "thinking"))
+            or re.search(r"reason|thinking|-r1\b|qwq", name)
+            or "<think>" in tpl or "reasoning_content" in tpl):
+        add("reasoning")
+    if (category == "llm/coding"
+            or any(k in low_tags for k in ("code", "coding", "code-generation"))
+            or re.search(r"coder|coding|devstral|starcoder|codellama|swe", name)):
+        add("coding")
+    if category.startswith("llm") and ("conversational" in low_tags or re.search(r"instruct|chat", name)):
+        add("chat")
+    if category.startswith("image") or pipeline in ("text-to-image", "image-to-image"):
+        add("image")
+    if category == "video" or pipeline in ("text-to-video", "image-to-video", "video-to-video"):
+        add("video")
+    if category.startswith("audio") or pipeline in ("automatic-speech-recognition", "text-to-speech", "text-to-audio"):
+        add("audio")
+    if category in ("embeddings", "rerankers") or pipeline in ("feature-extraction", "sentence-similarity", "text-ranking"):
+        add("embedding")
+    if is_gguf or "gguf" in low_tags or "gguf" in name:
+        add("gguf")
+    if gated:
+        add("gated")
+    return [(s, CAP_LABELS[s]) for s in found]
 
 
 # ---------- category guess ----------
@@ -181,6 +269,13 @@ class Hit:
     gguf: bool
     category: str
     in_library: int | None
+    size: int = 0
+    size_estimated: bool = False
+    capabilities: list[tuple[str, str]] = None  # type: ignore[assignment]
+
+    def __post_init__(self):
+        if self.capabilities is None:
+            self.capabilities = []
 
 
 def search(conn, api: Any, q: str = "", sort: str = "trending", gguf_only: bool = False, limit: int = 40,
@@ -195,10 +290,17 @@ def search(conn, api: Any, q: str = "", sort: str = "trending", gguf_only: bool 
     for info in api.list_models(**kw):
         tags = list(getattr(info, "tags", None) or [])
         mod = getattr(info, "last_modified", None) or getattr(info, "lastModified", None)
+        mod_iso = mod.isoformat() if hasattr(mod, "isoformat") else str(mod or "")
+        is_gguf = "gguf" in [t.lower() for t in tags]
+        pipe = getattr(info, "pipeline_tag", "") or ""
+        gated = bool(getattr(info, "gated", False))
+        cat = guess_category(info.id, pipe, tags)
+        gguf_meta = getattr(info, "gguf", None)
+        size, est = estimate_size(info.id, gguf=gguf_meta,
+                                  safetensors=getattr(info, "safetensors", None), is_gguf=is_gguf, category=cat)
+        caps = extract_capabilities(info.id, cat, pipeline=pipe, tags=tags, gguf=gguf_meta, is_gguf=is_gguf, gated=gated)
         out.append(Hit(info.id, int(getattr(info, "downloads", 0) or 0), int(getattr(info, "likes", 0) or 0),
-                       getattr(info, "pipeline_tag", "") or "", str(mod or "")[:10], bool(getattr(info, "gated", False)),
-                       "gguf" in [t.lower() for t in tags], guess_category(info.id, getattr(info, "pipeline_tag", ""), tags),
-                       have.get(info.id.lower())))
+                       pipe, mod_iso, gated, is_gguf, cat, have.get(info.id.lower()), size, est, caps))
     return out
 
 
