@@ -25,10 +25,7 @@ ModelLocker is a self-hosted model manager, server and archive for open-weight A
 on your NAS or server. Download a model once and every machine on your network loads it from there: Ollama,
 llama.cpp, LM Studio, ComfyUI, Hugging Face tools, OpenAI-compatible harnesses and agents over MCP.
 
-<p align="center">
-  <img alt="ModelLocker in six slides: manage your local AI models; your own local copy, auto-update or lock it; every model pinned and verified; know what runs where and how fast; load from your network, not the internet; one place for every model" src="docs/tour.gif" width="760"><br>
-  <sub><a href="https://github.com/spoisseroux/modellocker/releases/download/v0.3.3/modellocker-16x9.mp4">Full 32-second video with sound (MP4)</a></sub>
-</p>
+![The library: every model with its kind, format, where it runs, its published scores and when it was last checked](docs/library.png)
 
 It's also an archive, because models disappear: repos get deleted, gated, renamed or rewritten. Every revision is
 pinned to an upstream commit, checked against the hashes its source publishes, kept read-only and re-hashed on a
@@ -92,6 +89,11 @@ llama-server -mu https://nas.your-tailnet.ts.net/dl/best-coding # stable URL per
 
 See [connect tools](docs/connect.md) and [harnesses (OpenAI API)](docs/harnesses.md).
 
+<p align="center">
+  <img alt="A terminal recording: ollama pull from a ModelLocker archive, ollama list showing the model, and ollama run answering" src="docs/ollama-pull.gif" width="760"><br>
+  <sub>A real <code>ollama pull</code> from an archive (recorded with <code>tools/media/make-real.sh</code>; both ends were containers on one computer, so the speed is not a network speed).</sub>
+</p>
+
 ### 3. Agents and scripts
 
 ```sh
@@ -131,6 +133,8 @@ copy exists; a revision that has only pickles goes to `quarantine/` and is never
 To use one anyway, **Release from quarantine** on the model page lists its pickle files, asks, and logs the release;
 **Quarantine again** reverses it. Nothing downloaded is ever run by ModelLocker. See [security](docs/security.md).
 
+![A quarantined model's page: the note, its three pickle files and the Release from quarantine button](docs/screenshots/quarantine.png)
+
 ### Sources
 
 | Source | Paste | Verified against |
@@ -163,22 +167,21 @@ upgrade to the best-scoring model that fits. See [machines](docs/machines.md).
 
 ## Screenshots
 
-![The library: every model with its kind, format, where it runs and when it was last checked](docs/library.png)
+The pictures here show [demo data](docs/install.md#try-it-with-demo-data): real models and their published scores,
+with placeholder files and one made-up pending update. There is also a
+[32-second tour with sound (MP4)](https://github.com/spoisseroux/modellocker/releases/download/v0.3.4/modellocker-16x9.mp4).
 
-<table>
-  <tr>
-    <td width="50%"><img alt="A model page: what fits on each machine and how fast, its Updates choice, and the commands to load it" src="docs/screenshots/model.png"><br><sub><b>Model page:</b> fit per machine, Updates choice, load commands</sub></td>
-    <td width="50%"><img alt="Machines: each computer's GPUs and memory" src="docs/screenshots/machines.png"><br><sub><b>Machines:</b> describe each computer once</sub></td>
-  </tr>
-  <tr>
-    <td><img alt="Aliases: names like best-coding that pick a model per machine" src="docs/screenshots/aliases.png"><br><sub><b>Aliases:</b> one name, the right model per machine</sub></td>
-    <td><img alt="Connect: commands for each tool" src="docs/screenshots/connect.png"><br><sub><b>Connect:</b> commands for each tool</sub></td>
-  </tr>
-  <tr>
-    <td><img alt="Starter list of open models" src="docs/screenshots/starter.png"><br><sub><b>Starter list:</b> a hand-checked set to begin with</sub></td>
-    <td><img alt="Storage locations and off-site copies" src="docs/screenshots/storage.png"><br><sub><b>Storage:</b> locations and off-site copies</sub></td>
-  </tr>
-</table>
+![A model page: its Updates choice with an update waiting, the commands to load it, and what fits on each machine and how fast](docs/screenshots/model.png)
+
+**Model page:** the Updates choice, load commands, fit and estimated speed per machine.
+
+![Machines: three computers with their GPUs and memory, and how many models run on each](docs/screenshots/machines.png)
+
+**Machines:** describe each computer once.
+
+![Connect: the archive's address and the command for each tool](docs/screenshots/connect.png)
+
+**Connect:** the command for each tool.
 
 ---
 

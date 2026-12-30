@@ -6,6 +6,9 @@ All notable changes. Versions follow [semantic versioning](https://semver.org); 
 
 ## Unreleased
 
+- The demo library (`python -m modellocker demo`) now includes one quarantined model, so you can see the quarantine
+  note and **Release from quarantine** without downloading pickle files. Like the rest of the demo, its files are
+  empty placeholders.
 - **Discover** page directly under **Library** in the sidebar for searching Hugging Face, Ollama, ModelScope and
   Civitai, with Hugging Face sort options (Trending, Downloads, Likes, Recent), a GGUF-only filter and a quick
   browse entry for trending models. Renamed **Discovered** in the UI to **Watching** (the `/discovered` URL is

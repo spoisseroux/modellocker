@@ -17,6 +17,16 @@ from . import benchmarks, collections as coll, db, seed_import
 from .config import Settings
 
 SEED_DIRS = (Path("/app/seed"), Path(__file__).resolve().parent.parent / "seed", Path("seed"))
+# One model held in quarantine, so its page shows the note and Release from quarantine: a real repository whose
+# only weights are pickle files, at its real commit, sizes and published SHA-256. Like every demo file these are
+# sparse placeholders (zero bytes, not pickles), so nothing here can run code.
+QUARANTINED = {
+    "repo": "Bingsu/adetailer", "revision": "53cc19de382014514d9d4038601d261a7faa9b7b", "license": "apache-2.0",
+    "category": "computer-vision", "why": "YOLO face, hand and person detectors",
+    "files": {"face_yolov8n.pt": (6_230_011, "70b640f8f60b1cf0dcc72f30caf3da9495eb2fb6509da48c53374ad6806e6a9c"),
+              "hand_yolov8n.pt": (6_237_883, "3991202eb69e9ddcb3b9ba80cdeb41e734ffaf844403d6c9f47d515cd88c6f29"),
+              "person_yolov8n-seg.pt": (6_777_003, "38fc8aaae97cb6e70be4ec44770005b26ed473471362afcda62a0037d7ccf432")},
+}
 
 
 def _seed(name: str) -> Path | None:
@@ -79,6 +89,8 @@ def run(settings: Settings, verified: Path | None = None) -> str:
         conn.execute("UPDATE models SET status='active', upstream_state='ok', upstream_sha=?, last_checked=? WHERE id=?",
                      (rev, _ago(0.2), m["id"]))
         rev_of[repo_id] = rid
+
+    _quarantined(conn, settings.root)
 
     def pick(*needles: str) -> int | None:
         for repo, rid in rev_of.items():
@@ -155,6 +167,25 @@ def run(settings: Settings, verified: Path | None = None) -> str:
     db.write_manifest(conn, settings.root)
     n = conn.execute("SELECT COUNT(*) FROM models").fetchone()[0]
     return f"demo library ready: {n} models, placeholder files under {settings.root}"
+
+
+def _quarantined(conn, root: Path) -> None:
+    q = QUARANTINED
+    key, total = f"hf:{q['repo']}", sum(size for size, _ in q["files"].values())
+    mid = conn.execute(
+        "INSERT INTO models(key, source, repo_id, name, category, publisher, license, notes, est_memory, status, "
+        "upstream_state, upstream_sha, last_checked, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (key, "hf", q["repo"], q["repo"].split("/")[-1], q["category"], q["repo"].split("/")[0], q["license"], q["why"],
+         f"{total / 1e9:.1f}", "quarantined", "ok", q["revision"], _ago(0.2), _ago(2))).lastrowid
+    path = f"quarantine/{q['category']}/{q['repo'].replace('/', '__')}/{q['revision']}"
+    rid = conn.execute(
+        "INSERT INTO revisions(model_id, revision, path, size, license, quarantined, downloaded_at, last_verified) "
+        "VALUES (?,?,?,?,?,1,?,?)", (mid, q["revision"], path, total, q["license"], _ago(2), _ago(2))).lastrowid
+    for name, (size, sha) in q["files"].items():
+        _placeholder(root / path / name, size)
+        conn.execute("INSERT INTO files(revision_id, relpath, size, sha256, upstream_check) VALUES (?,?,?,?,?)",
+                     (rid, name, size, sha, "hf-lfs-sha256"))
+    db.event(conn, "added", f"{key} (quarantined: pickle files)", mid)
 
 
 def main(argv: list[str] | None = None) -> int:

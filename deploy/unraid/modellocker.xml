@@ -10,35 +10,35 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/spoisseroux/modellocker/issues</Support>
   <Project>https://github.com/spoisseroux/modellocker</Project>
-  <Overview>Self-hosted archive of open-weight AI models. Pins every file to a commit, checks it against the hash its source publishes, watches for updates and serves models to Ollama, llama.cpp, Hugging Face tools and agents (MCP) from your own server.</Overview>
-  <Category>AI: Tools: Backup:</Category>
+  <Overview>Self-hosted archive of open-weight AI models. Pins every model to an exact version, checks files against the hashes their source publishes, watches for updates and serves models to Ollama, llama.cpp, Hugging Face tools and agents (MCP) from your own server.</Overview>
+  <Category>AI: Tools:Utilities Backup:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/spoisseroux/modellocker/main/deploy/unraid/modellocker.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/spoisseroux/modellocker/main/deploy/icon.png</Icon>
-  <ExtraParams>--user 99:100 --memory=3g --pids-limit=128 --read-only --tmpfs /tmp:size=256m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges:true</ExtraParams>
+  <ExtraParams>--user 99:100 --memory=3g --pids-limit 128 --read-only --tmpfs /tmp:size=256m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges:true</ExtraParams>
   <Config Name="Web UI port" Target="8080" Default="8770" Mode="tcp" Description="Port for the web UI and for tools (Ollama, hf, MCP)." Type="Port" Display="always" Required="true" Mask="false">8770</Config>
   <Config Name="Models" Target="/library" Default="/mnt/user/modellocker" Mode="rw" Description="The archive. Use a share on the array or a pool." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/modellocker</Config>
   <Config Name="Registry database" Target="/data" Default="/mnt/user/appdata/modellocker" Mode="rw" Description="SQLite registry. Keep it in appdata (cache/pool), not on the array." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/modellocker</Config>
-  <Config Name="Import folder" Target="/import" Default="/mnt/user/models-to-import" Mode="ro" Description="Models you already have; offered on the Import page and copied in." Type="Path" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="GPU machine VRAM (GB)" Target="MODELLOCKER_RUNNER_VRAM_GB" Default="12" Description="VRAM of the machine you run models on, for the fits-your-GPU marks." Type="Variable" Display="always" Required="false" Mask="false">12</Config>
-  <Config Name="GPU machine RAM (GB)" Target="MODELLOCKER_RUNNER_RAM_GB" Default="64" Description="System RAM of that machine." Type="Variable" Display="always" Required="false" Mask="false">64</Config>
-  <Config Name="Password" Target="MODELLOCKER_PASSWORD" Default="" Description="Sign-in. The port is open to your network, so until a password (or a hash below) is set the app shows only a page asking for one." Type="Variable" Display="always" Required="false" Mask="true"></Config>
-  <Config Name="Password hash" Target="MODELLOCKER_PASSWORD_HASH" Default="" Description="Instead of a plain password: generate with docker run --rm -it ghcr.io/spoisseroux/modellocker hash-password" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="No password on purpose" Target="MODELLOCKER_OPEN" Default="" Description="Set to 1 to run without a password, if everyone who can reach this port is trusted." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Hugging Face token" Target="HF_TOKEN" Default="" Description="Optional read token for gated repos." Type="Variable" Display="always" Required="false" Mask="true"></Config>
-  <Config Name="Civitai token" Target="CIVITAI_TOKEN" Default="" Description="Optional." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="Size cap (GB)" Target="MODELLOCKER_CAP_GB" Default="" Description="Empty: set it on the Settings page (default 1000). A value here locks it there." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Public URL" Target="MODELLOCKER_PUBLIC_URL" Default="" Description="How other machines reach this app, e.g. http://tower:8770 (for copyable commands)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Ollama servers" Target="MODELLOCKER_OLLAMA" Default="" Description="name=url, comma separated; servers the UI can push models to." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Update new models automatically" Target="MODELLOCKER_AUTO_UPDATE" Default="" Description="1: models you add start on Auto-update. Empty: set it on the Settings page." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Scheduled prune" Target="MODELLOCKER_PRUNE" Default="" Description="off, report or auto. Empty: set it on the Settings page." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="S3 URL" Target="MODELLOCKER_S3_URL" Default="" Description="Optional off-site copies, s3://bucket/prefix" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="S3 access key" Target="AWS_ACCESS_KEY_ID" Default="" Description="" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="S3 secret key" Target="AWS_SECRET_ACCESS_KEY" Default="" Description="" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="Require password" Target="MODELLOCKER_REQUIRE_PASSWORD" Default="1" Type="Variable" Display="hidden" Required="false" Mask="false">1</Config>
-  <Config Name="Root" Target="MODELLOCKER_ROOT" Default="/library" Type="Variable" Display="hidden" Required="true" Mask="false">/library</Config>
-  <Config Name="Database" Target="MODELLOCKER_DB" Default="/data/registry.sqlite3" Type="Variable" Display="hidden" Required="true" Mask="false">/data/registry.sqlite3</Config>
-  <Config Name="Import dirs" Target="MODELLOCKER_IMPORT_DIRS" Default="/import" Type="Variable" Display="hidden" Required="false" Mask="false">/import</Config>
-  <Config Name="xet buffer" Target="HF_XET_RECONSTRUCTION_DOWNLOAD_BUFFER_LIMIT" Default="1073741824" Type="Variable" Display="hidden" Required="false" Mask="false">1073741824</Config>
-  <Config Name="xet concurrency" Target="HF_XET_CLIENT_AC_MAX_DOWNLOAD_CONCURRENCY" Default="8" Type="Variable" Display="hidden" Required="false" Mask="false">8</Config>
+  <Config Name="Import folder" Target="/import" Default="" Mode="ro" Description="Optional folder of models you already have, e.g. /mnt/user/models-to-import; offered on the Import page and copied in." Type="Path" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="GPU machine VRAM (GB)" Target="MODELLOCKER_RUNNER_VRAM_GB" Default="12" Description="VRAM of the machine you run models on, for the fits-your-GPU marks." Mode="" Type="Variable" Display="always" Required="false" Mask="false">12</Config>
+  <Config Name="GPU machine RAM (GB)" Target="MODELLOCKER_RUNNER_RAM_GB" Default="64" Description="System RAM of that machine." Mode="" Type="Variable" Display="always" Required="false" Mask="false">64</Config>
+  <Config Name="Password" Target="MODELLOCKER_PASSWORD" Default="" Description="Sign-in. The port is open to your network, so until a password (or a hash below) is set the app shows only a page asking for one." Mode="" Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Password hash" Target="MODELLOCKER_PASSWORD_HASH" Default="" Description="Instead of a plain password: generate with docker run --rm -it ghcr.io/spoisseroux/modellocker hash-password" Mode="" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="No password on purpose" Target="MODELLOCKER_OPEN" Default="" Description="Set to 1 to run without a password, if everyone who can reach this port is trusted." Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Hugging Face token" Target="HF_TOKEN" Default="" Description="Optional read token for gated repos." Mode="" Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Civitai token" Target="CIVITAI_TOKEN" Default="" Description="Optional." Mode="" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Size cap (GB)" Target="MODELLOCKER_CAP_GB" Default="" Description="Empty: set it on the Settings page (default 1000). A value here locks it there." Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Public URL" Target="MODELLOCKER_PUBLIC_URL" Default="" Description="How other machines reach this app, e.g. http://tower:8770 (for copyable commands)." Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Ollama servers" Target="MODELLOCKER_OLLAMA" Default="" Description="name=url, comma separated; servers the UI can push models to." Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Update new models automatically" Target="MODELLOCKER_AUTO_UPDATE" Default="" Description="1: models you add start on Auto-update. Empty: set it on the Settings page." Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Scheduled prune" Target="MODELLOCKER_PRUNE" Default="" Description="off, report or auto. Empty: set it on the Settings page." Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="S3 URL" Target="MODELLOCKER_S3_URL" Default="" Description="Optional off-site copies, s3://bucket/prefix" Mode="" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="S3 access key" Target="AWS_ACCESS_KEY_ID" Default="" Mode="" Description="Access key for the S3 copies." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="S3 secret key" Target="AWS_SECRET_ACCESS_KEY" Default="" Mode="" Description="Secret key for the S3 copies." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Require password" Target="MODELLOCKER_REQUIRE_PASSWORD" Default="1" Mode="" Description="Shows only a set-a-password page until one is set." Type="Variable" Display="advanced-hide" Required="false" Mask="false">1</Config>
+  <Config Name="Root" Target="MODELLOCKER_ROOT" Default="/library" Mode="" Description="Where the archive is inside the container." Type="Variable" Display="advanced-hide" Required="true" Mask="false">/library</Config>
+  <Config Name="Database" Target="MODELLOCKER_DB" Default="/data/registry.sqlite3" Mode="" Description="Where the registry is inside the container." Type="Variable" Display="advanced-hide" Required="true" Mask="false">/data/registry.sqlite3</Config>
+  <Config Name="Import dirs" Target="MODELLOCKER_IMPORT_DIRS" Default="/import" Mode="" Description="Folder offered on the Import page." Type="Variable" Display="advanced-hide" Required="false" Mask="false">/import</Config>
+  <Config Name="xet buffer" Target="HF_XET_RECONSTRUCTION_DOWNLOAD_BUFFER_LIMIT" Default="1073741824" Mode="" Description="Caps the downloader's buffer in bytes so it stays inside the memory limit." Type="Variable" Display="advanced-hide" Required="false" Mask="false">1073741824</Config>
+  <Config Name="xet concurrency" Target="HF_XET_CLIENT_AC_MAX_DOWNLOAD_CONCURRENCY" Default="8" Mode="" Description="Caps parallel fetches so downloads stay inside the memory limit." Type="Variable" Display="advanced-hide" Required="false" Mask="false">8</Config>
 </Container>

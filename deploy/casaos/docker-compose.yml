@@ -5,7 +5,7 @@
 name: modellocker
 services:
   modellocker:
-    image: ghcr.io/spoisseroux/modellocker:0.3.3
+    image: ghcr.io/spoisseroux/modellocker:0.3.4
     container_name: modellocker
     user: "0:0"
     restart: unless-stopped
@@ -54,8 +54,8 @@ x-casaos:
   description:
     en_US: >-
       A self-hosted model manager, server and archive for open-weight AI models. ModelLocker downloads models from Hugging Face, Civitai,
-      ModelScope or the Ollama library, pins each one to a commit, checks every file's SHA-256 and keeps it
-      read-only. Every computer on your network then loads them from here: Ollama, llama.cpp, LM Studio,
+      ModelScope or the Ollama library, pins each one to an exact version, checks files against the hashes the source publishes
+      and keeps them read-only. Every computer on your network then loads them from here: Ollama, llama.cpp, LM Studio,
       Hugging Face tools, ComfyUI, OpenAI-compatible apps and agents (MCP).
   tips:
     before_install:
@@ -68,7 +68,7 @@ x-casaos:
   architectures:
     - amd64
     - arm64
-  version: "0.3.3"
+  version: "0.3.4"
   website: https://github.com/spoisseroux/modellocker
   repo: https://github.com/spoisseroux/modellocker
   support: https://github.com/spoisseroux/modellocker/issues

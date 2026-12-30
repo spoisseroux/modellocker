@@ -20,8 +20,12 @@ One page so the app, the README, social images and videos look like the same thi
 | [`icon-512.png`](icon-512.png) | Raster icon for stores and templates (Unraid, TrueNAS, Synology). |
 | [`banner-light.png`](banner-light.png), [`banner-dark.png`](banner-dark.png) | README header. |
 | [`social-preview.png`](social-preview.png) | GitHub social preview, 1280×640. |
-| [`linkedin-post.png`](linkedin-post.png), [`linkedin-fit.png`](linkedin-fit.png) | Portrait post images, 2160×2700: the archive, and fit and speed per machine. |
+| [`linkedin-fit.png`](linkedin-fit.png) | Portrait post image, 2160×2700: fit and speed per machine. |
 | [`hero-16x9.png`](hero-16x9.png) | Landscape post image, 1920×1080, for X, Reddit and Bluesky: a still from the 16:9 video. |
+
+Pictures show the interface as it is. Don't draw seals, badges, hashes or captions over a screenshot, and don't
+put a number or a hash in a picture unless the app or a command printed it. Demo screenshots come from
+`tools/media/make-media.sh`; real footage (an `ollama pull`, a revision folder, an update) from `tools/media/make-real.sh`.
 
 Keep clear space of a quarter of the icon's width around it. Don't recolour, outline, rotate or put it on a busy
 photo. The spectrum belongs to the logo: the interface itself stays quiet.

@@ -95,22 +95,13 @@ const Brand: React.FC<{ size?: number; mark?: boolean; wink?: number }> = ({ siz
   </div>
 );
 
-// soft rainbow light drifting behind everything, plus film grain
-const Backdrop: React.FC<{ wide: boolean; glow?: number }> = ({ wide, glow = 1 }) => {
-  const f = useCurrentFrame(); const { width, height } = useVideoConfig();
-  const blobs = [
-    { c: RAIN[0], x: 0.82, y: 0.18, r: 0.55, s: 0.011 }, { c: RAIN[4], x: 0.12, y: 0.85, r: 0.6, s: 0.008 },
-    { c: RAIN[5], x: 0.95, y: 0.9, r: 0.45, s: 0.013 }, { c: RAIN[2], x: 0.05, y: 0.1, r: 0.4, s: 0.009 },
-  ];
+// plain paper with a little film grain: the interface is the picture, so nothing coloured sits behind it
+const Backdrop: React.FC<{ wide: boolean }> = ({ wide }) => {
+  const f = useCurrentFrame();
   const grain = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
   const g = Math.floor(f / 2);
   return (
     <AbsoluteFill style={{ background: C.paper, overflow: "hidden" }}>
-      {blobs.map((b, i) => {
-        const r = Math.max(width, height) * b.r;
-        return <div key={i} style={{ position: "absolute", width: r, height: r, borderRadius: "50%", background: b.c, opacity: 0.16 * glow,
-          filter: "blur(120px)", left: width * b.x - r / 2 + Math.sin(f * b.s * 6 + i) * 60, top: height * b.y - r / 2 + Math.cos(f * b.s * 5 + i * 2) * 50 }} />;
-      })}
       <AbsoluteFill style={{ backgroundImage: grain, opacity: 0.07, backgroundPosition: `${random(`gx${g}`) * 240}px ${random(`gy${g}`) * 240}px`, mixBlendMode: "multiply" }} />
       <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 45%, transparent ${wide ? 55 : 50}%, rgba(40,35,25,.09))` }} />
     </AbsoluteFill>
@@ -170,24 +161,6 @@ const Window: React.FC<{ url: string; width: number; children: React.ReactNode; 
     {children}
   </div>
 );
-
-const Cursor: React.FC<{ path: [number, number, number][]; clickAt: number }> = ({ path, clickAt }) => {
-  const f = useCurrentFrame();
-  const frames = path.map((p) => p[0]);
-  const x = interpolate(f, frames, path.map((p) => p[1]), { ...clamp, easing: Easing.bezier(0.45, 0, 0.2, 1) });
-  const y = interpolate(f, frames, path.map((p) => p[2]), { ...clamp, easing: Easing.bezier(0.45, 0, 0.2, 1) });
-  const press = f >= clickAt && f < clickAt + 5 ? 0.82 : 1;
-  const t = f - clickAt;
-  return (
-    <div style={{ position: "absolute", left: x, top: y, zIndex: 30, opacity: interpolate(f, [frames[0], frames[0] + 6, clickAt + 30, clickAt + 40], [0, 1, 1, 0], clamp) }}>
-      {t >= 0 && t < 16 && <div style={{ position: "absolute", left: -30, top: -30, width: 60, height: 60, borderRadius: "50%",
-        border: `3px solid ${C.ink}`, transform: `scale(${interpolate(t, [0, 16], [0.3, 1.4], clamp)})`, opacity: interpolate(t, [0, 16], [0.6, 0], clamp) }} />}
-      <svg width="34" height="40" viewBox="0 0 17 20" style={{ transform: `scale(${press})`, transformOrigin: "0 0", filter: "drop-shadow(0 4px 6px rgba(0,0,0,.3))" }}>
-        <path d="M1 1 L1 16 L5 12 L8 19 L11 17.6 L8 11 L14 11 Z" fill={C.ink} stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
-      </svg>
-    </div>
-  );
-};
 
 // caption + visual, stacked (4:5) or side by side (16:9)
 const Layout: React.FC<{ wide: boolean; kicker: string; lines: [string, string]; soft?: boolean; body?: string; children: React.ReactNode }> =
@@ -304,9 +277,9 @@ const Hook: React.FC<{ wide: boolean }> = ({ wide }) => {
         <Img src={staticFile("logo.svg")} style={{ width: 92, height: 92 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 48, fontWeight: 800, letterSpacing: "-0.025em", lineHeight: 1.05 }}>Qwen4-35B-A3B</div>
-          <div style={{ fontFamily: MONO, fontSize: 24, color: C.muted, marginTop: 8 }}>Q4_K_M.gguf · 21.4 GB · commit 9f1c2e7</div>
+          <div style={{ fontFamily: MONO, fontSize: 24, color: C.muted, marginTop: 8 }}>IQ4_XS.gguf · 29.8 GB · commit beca70c</div>
           <div style={{ fontSize: 26, fontWeight: 700, marginTop: 10, color: locked ? C.ok : C.muted }}>
-            {locked ? "✓ Locked · SHA-256 verified" : "Archiving…"}
+            {locked ? "✓ Kept at this commit" : "Archiving…"}
           </div>
         </div>
         <Lock at={LOCK} size={104} />
@@ -325,19 +298,10 @@ const Library: React.FC<{ wide: boolean }> = ({ wide }) => {
   const f = useCurrentFrame(); const { fps } = useVideoConfig();
   const w = wide ? 1500 : 952;
   const shown = wide ? 1150 : 720;                     // CSS px of the 1440-wide page across the window
-  const k = w / shown;
   const h = wide ? 700 : 860;
   const top = wide ? 330 : 440;
   const enter = spring({ frame: f - 2, fps, config: { damping: 16, mass: 0.9 } });
   const push = interpolate(f, [30, 175], [1, 1.07], { ...clamp, easing: Easing.inOut(Easing.cubic) });
-  const CLICK = 60, SEAL = 70;
-  const seal = spring({ frame: f - SEAL, fps, config: { damping: 9, mass: 0.6, stiffness: 180 } });
-  const row = { x: 267 * k, y: 312 * k + 40, w: shown * k, h: 82 * k };
-  const hl = spring({ frame: f - CLICK, fps, config: { damping: 20 } });
-  const full = "sha256 9f1c2e7a3b44d0e1c58a6f2b7e90d4a1";
-  const resolved = Math.floor(interpolate(f, [SEAL, SEAL + 22], [0, full.length], clamp));
-  const hex = "0123456789abcdef";
-  const hash = full.split("").map((c, i) => (i < 7 || i < resolved || c === " " ? c : hex[Math.floor(random(`h${i}${f}`) * 16)])).join("");
   const ls = interpolate(f, [2, 20], [0.4, 0.08], { ...clamp, easing: ease });
   return (
     <AbsoluteFill>
@@ -348,34 +312,20 @@ const Library: React.FC<{ wide: boolean }> = ({ wide }) => {
             background: `linear-gradient(90deg, ${RAIN.slice(0, 5).join(",")})` }} />Your archive
         </div>
         <div style={{ fontSize: wide ? 60 : 66, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.05, marginTop: 12 }}>
-          {wide ? <Words text="Every model pinned and verified." start={6} /> : <><div><Words text="Every model pinned" start={6} /></div><div><Words text="and verified." start={12} /></div></>}
+          {wide ? <Words text="Every version pinned and checked." start={6} /> : <><div><Words text="Every version pinned" start={6} /></div><div><Words text="and checked." start={12} /></div></>}
         </div>
         <div style={{ ...fadeUp(f, 18), fontSize: wide ? 26 : 28, lineHeight: 1.4, color: "#4d5158", marginTop: 16, maxWidth: wide ? 1500 : 900 }}>
-          Pinned to a commit, checked against the hashes its source publishes.
+          Pinned to an upstream commit, checked against the hashes its source publishes.
         </div>
       </div>
       <div style={{ position: "absolute", top, left: 0, right: 0, display: "flex", justifyContent: "center", perspective: 2400 }}>
         <div style={{ position: "relative", width: w, opacity: Math.min(1, enter * 1.6), transformOrigin: "50% 40%",
-          transform: `translate(${shake(f, SEAL, 9)}px, ${(1 - enter) * 300 + shake(f, SEAL + 1, 6)}px) rotateX(${(1 - enter) * 26}deg) scale(${push})` }}>
+          transform: `translateY(${(1 - enter) * 300}px) rotateX(${(1 - enter) * 26}deg) scale(${push})` }}>
           <Window url="nas:8770" width={w}>
             <div style={{ overflow: "hidden", height: h, position: "relative" }}>
               <Img src={staticFile("library.png")} style={{ width: w * 1440 / shown }} />
-              <div style={{ position: "absolute", left: row.x - 6, top: row.y - 40 - 4, width: row.w, height: row.h, borderRadius: 12,
-                border: `3px solid ${C.ok}`, background: "rgba(29,115,71,.07)", opacity: hl, transform: `scale(${0.97 + 0.03 * hl})` }} />
             </div>
           </Window>
-          <Cursor path={[[22, w * 0.8, h * 0.9], [CLICK - 4, row.x + 170, row.y + 18], [CLICK + 30, row.x + 170, row.y + 18]]} clickAt={CLICK} />
-          {/* inside the window's top-right corner, so the push never takes it off screen */}
-          <div style={{ position: "absolute", right: 28, top: 62, zIndex: 25, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 10 }}>
-            <div style={{ transform: `scale(${seal}) rotate(${(1 - seal) * 14}deg)`, transformOrigin: "80% 50%", opacity: Math.min(1, seal * 3),
-              background: C.okSoft, color: C.ok, border: `3px solid ${C.ok}`, borderRadius: 999, padding: "12px 26px", fontSize: wide ? 30 : 28, fontWeight: 800,
-              boxShadow: "0 18px 44px rgba(20,60,40,.3)" }}>✓ SHA-256 verified</div>
-            {f >= SEAL && <div style={{ fontFamily: MONO, fontSize: wide ? 19 : 16, background: C.ink, color: "#e9e9e6", padding: "8px 14px", borderRadius: 10,
-              opacity: interpolate(f, [SEAL + 2, SEAL + 8], [0, 1], clamp) }}>
-              {hash}<span style={{ color: "#6fcf98" }}>{resolved >= full.length ? " ✓" : ""}</span>
-            </div>}
-          </div>
-          <Burst at={SEAL} x={w - 170} y={80} n={20} reach={180} />
         </div>
       </div>
     </AbsoluteFill>
@@ -446,9 +396,9 @@ const Fit: React.FC<{ wide: boolean }> = ({ wide }) => {
 // one archive, every machine: an alias resolves per machine and each pulls over your network
 type Node = { name: string; client: string; model: string; detail: string; done: number };
 const NODES: Node[] = [
-  { name: "workstation", client: "Ollama", model: "Qwen4-35B-A3B", detail: "best-coding · ~85 tok/s", done: 70 },
+  { name: "workstation", client: "Ollama", model: "Qwen4-35B-A3B", detail: "best-coding · ~85 tok/s est.", done: 70 },
   { name: "my-pc", client: "ComfyUI", model: "FLUX.1-dev Q8_0", detail: "12.7 GB · image", done: 82 },
-  { name: "laptop", client: "LM Studio", model: "Qwen3-8B", detail: "best-coding:laptop · fits", done: 94 },
+  { name: "laptop", client: "LM Studio", model: "gemma-4-E4B", detail: "best-general:laptop · fits", done: 94 },
 ];
 
 const Network: React.FC<{ wide: boolean }> = ({ wide }) => {
@@ -553,12 +503,11 @@ export const Main: React.FC<{ wide: boolean }> = ({ wide }) => {
     [S.title, S.hook, Title], [S.hook, S.lib, Hook], [S.lib, S.fit, Library], [S.fit, S.connect, Fit],
     [S.connect, S.end, Network], [S.end, TOTAL, End],
   ];
-  const glow = f < S.hook ? 1.3 : f >= S.end ? 1.4 : 0.8;
   return (
     <AbsoluteFill style={{ fontFamily: "Inter, sans-serif", color: C.ink, fontFeatureSettings: "'cv11'" }}>
       <Fonts />
       <Audio src={staticFile("soundtrack.wav")} />
-      <Backdrop wide={wide} glow={glow} />
+      <Backdrop wide={wide} />
       {scenes.map(([from, to, Scene], i) => (
         <Sequence key={i} from={from} durationInFrames={to - from}><Scene wide={wide} /></Sequence>
       ))}
