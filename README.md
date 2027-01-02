@@ -22,11 +22,20 @@ ModelLocker is a self-hosted model manager, server and archive for open-weight A
 on your NAS or server. Download a model once and every machine on your network loads it from there: Ollama,
 llama.cpp, LM Studio, ComfyUI, Hugging Face tools, OpenAI-compatible harnesses and agents over MCP.
 
-![The library: every model with its kind, format, where it runs, its published scores and when it was last checked](docs/library.png)
+<p>
+<picture>
+  <source media="(max-width: 540px), (min-width: 768px) and (max-width: 900px)" srcset="docs/brand/readme/how-it-works-narrow.svg">
+  <img alt="How ModelLocker works: models from Hugging Face, the Ollama library, ModelScope, Civitai or a file are downloaded once to your NAS or server, pinned, checked against the hashes their source publishes and kept read-only, even if upstream deletes them. Every machine on your network loads them from there with Ollama, llama.cpp, LM Studio, ComfyUI, Hugging Face tools or agents over MCP." src="docs/brand/readme/how-it-works.svg" width="911">
+</picture>
+</p>
 
 It's also an archive, because models disappear: repos get deleted, gated, renamed or rewritten. Every revision is
 pinned to an upstream commit, checked against the hashes its source publishes, kept read-only and re-hashed on a
 schedule. Nothing is deleted because of what happens upstream.
+
+![The library: every model with its kind, format, where it runs, its published scores and when it was last checked](docs/library.png)
+
+**Watch it:** [32-second tour with sound (MP4)](https://github.com/spoisseroux/modellocker/releases/download/v0.3.4/modellocker-16x9.mp4)
 
 **Contents**
 
@@ -116,6 +125,8 @@ See [agents (MCP)](docs/agents.md). The full HTTP API is described at `/api/open
 
 ### Revisions
 
+<img align="right" alt="" src="docs/brand/readme/icon-revisions.svg" width="88" height="88">
+
 Each download is a revision pinned to an upstream commit (a version id or digest for Civitai, Ollama and links).
 Weights are checked against the source's SHA-256 and small repo files against their git hash; the few files a source
 publishes no hash for are marked "not checked". Revisions are plain folders of the original files with a JSON
@@ -125,14 +136,21 @@ are kept with the weights, and the registry can be rebuilt from the folders alon
 
 ### Quarantine
 
+<img align="right" alt="" src="docs/brand/readme/icon-quarantine.svg" width="88" height="88">
+
 Pickle weights (`.bin .pt .ckpt` and friends) can run code when loaded. They're skipped when a safetensors or GGUF
 copy exists; a revision that has only pickles goes to `quarantine/` and is never served, by any route or agent.
 To use one anyway, **Release from quarantine** on the model page lists its pickle files, asks, and logs the release;
 **Quarantine again** reverses it. Nothing downloaded is ever run by ModelLocker. See [security](docs/security.md).
 
-![A quarantined model's page: the note, its three pickle files and the Release from quarantine button](docs/screenshots/quarantine.png)
-
 ### Sources
+
+<img align="right" alt="" src="docs/brand/readme/icon-sources.svg" width="88" height="88">
+
+New here? A hand-checked starter list of open models (language, image, audio, video, embeddings) shows which run at
+full speed on your machine. Search Hugging Face, Ollama and ModelScope (or Civitai) from one box, see every quantization with its size and
+whether it fits your GPU, and peek inside a GGUF before downloading. Models you already have (a Hugging Face cache,
+an Ollama folder, loose GGUFs) can be [imported](docs/import.md). See [sources](docs/sources.md).
 
 | Source | Paste | Verified against |
 |---|---|---|
@@ -142,18 +160,17 @@ To use one anyway, **Release from quarantine** on the model page lists its pickl
 | Civitai | `civitai.com/models/123?modelVersionId=456` | Civitai's SHA-256 |
 | A file or .zip | `https://example.com/pack.zip#sha256=<64 hex>` | the hash you pin; zips are unpacked safely |
 
-New here? A hand-checked starter list of open models (language, image, audio, video, embeddings) shows which run at
-full speed on your machine. Search Hugging Face, Ollama and ModelScope (or Civitai) from one box, see every quantization with its size and
-whether it fits your GPU, and peek inside a GGUF before downloading. Models you already have (a Hugging Face cache,
-an Ollama folder, loose GGUFs) can be [imported](docs/import.md). See [sources](docs/sources.md).
-
 ### Updates
+
+<img align="right" alt="" src="docs/brand/readme/icon-updates.svg" width="88" height="88">
 
 Upstream is checked weekly, and each model has one choice: **Auto-update** (verified, with size-limit and
 license-change guards), **Ask me** (an Update available badge, with Update or Dismiss) or **Don't update**. When a
 repo is deleted, gated, renamed or relicensed you're told, and your copy stays. See [keeping current](docs/keeping-current.md).
 
 ### Machines and aliases
+
+<img align="right" alt="" src="docs/brand/readme/icon-machines.svg" width="88" height="88">
 
 Describe each computer once (several GPUs, Apple unified memory, RAM type), by hand or with one command on it. Every
 model then gets an estimate of how it splits across GPU and RAM and a rough tokens per second, so a 2×3090 box and a
@@ -164,21 +181,23 @@ upgrade to the best-scoring model that fits. See [machines](docs/machines.md).
 
 ## Screenshots
 
-The pictures here show [demo data](docs/install.md#try-it-with-demo-data): real models and their published scores,
-with placeholder files and one made-up pending update. There is also a
-[32-second tour with sound (MP4)](https://github.com/spoisseroux/modellocker/releases/download/v0.3.4/modellocker-16x9.mp4).
-
 ![A model page: its Updates choice with an update waiting, the commands to load it, and what fits on each machine and how fast](docs/screenshots/model.png)
 
 **Model page:** the Updates choice, load commands, fit and estimated speed per machine.
 
-![Machines: three computers with their GPUs and memory, and how many models run on each](docs/screenshots/machines.png)
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/screenshots/connect.png"><img alt="Connect: the archive's address and the command for each tool" src="docs/screenshots/connect.png"></a><br><b>Connect:</b> the command for each tool.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/quarantine.png"><img alt="A quarantined model's page: the note, its three pickle files and the Release from quarantine button" src="docs/screenshots/quarantine.png"></a><br><b>Quarantine:</b> pickle files, held until you release them.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/screenshots/machines.png"><img alt="Machines: three computers with their GPUs and memory, and how many models run on each" src="docs/screenshots/machines.png"></a><br><b>Machines:</b> describe each computer once.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/library-dark.png"><img alt="The library in dark mode" src="docs/screenshots/library-dark.png"></a><br><b>Dark mode:</b> follows your system setting.</td>
+</tr>
+</table>
 
-**Machines:** describe each computer once.
-
-![Connect: the archive's address and the command for each tool](docs/screenshots/connect.png)
-
-**Connect:** the command for each tool.
+The pictures show [demo data](docs/install.md#try-it-with-demo-data): real models and their published scores, with
+placeholder files and one made-up pending update. Click one to see it full size.
 
 ---
 
@@ -210,25 +229,11 @@ with placeholder files and one made-up pending update. There is also a
 
 ## Resources
 
-| Topic | Doc |
-|-------|-----|
-| Installing by hand, storage locations, network access | [Install](docs/install.md) |
-| Ollama, Hugging Face tools, llama.cpp, LM Studio, ComfyUI | [Connect tools](docs/connect.md) |
-| One `/v1` endpoint for OpenHands, Continue, Open WebUI, aider | [Harnesses (OpenAI API)](docs/harnesses.md) |
-| MCP server, API keys and the JSON API | [Agents (MCP)](docs/agents.md) |
-| Describing computers, fit and speed estimates | [Machines](docs/machines.md) |
-| Hugging Face, Ollama, ModelScope, Civitai, files and zips | [Sources](docs/sources.md) |
-| Bringing in models you already have | [Import](docs/import.md) |
-| Update checks, aliases, pruning | [Keeping current](docs/keeping-current.md) |
-| Storage locations and off-site backups | [Storage and backups](docs/storage.md) |
-| Running on the GPU box itself | [Same machine](docs/same-machine.md) |
-| Sign-in, API keys, quarantine, container hardening | [Security](docs/security.md) |
-| Every setting | [Configuration](docs/configuration.md) |
-| Remote access | [Tailscale](docs/tailscale.md) · [Reverse proxy](docs/reverse-proxy.md) |
-| Dashboards and monitoring | [Integrations](docs/integrations.md) |
-| What it connects to on the internet | [Network connections](docs/privacy.md) |
-| Version notes | [Upgrading](docs/upgrading.md) · [Changelog](CHANGELOG.md) |
-| Working on the code | [Development](docs/development.md) |
+- **Set up:** [Install](docs/install.md) · [Import models you have](docs/import.md) · [Configuration](docs/configuration.md) · [Tailscale](docs/tailscale.md) · [Reverse proxy](docs/reverse-proxy.md)
+- **Use:** [Connect tools](docs/connect.md) · [Harnesses (OpenAI API)](docs/harnesses.md) · [Agents (MCP) and JSON API](docs/agents.md) · [Machines](docs/machines.md) · [Sources](docs/sources.md)
+- **Run:** [Keeping current](docs/keeping-current.md) · [Storage and backups](docs/storage.md) · [Same machine](docs/same-machine.md) · [Dashboards and monitoring](docs/integrations.md) · [Upgrading](docs/upgrading.md)
+- **Trust:** [Security](docs/security.md) · [Network connections](docs/privacy.md)
+- **Project:** [Changelog](CHANGELOG.md) · [Development](docs/development.md)
 
 ---
 

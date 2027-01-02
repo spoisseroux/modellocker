@@ -19,6 +19,7 @@ One page so the app, the README, social images and videos look like the same thi
 | [`wordmark.svg`](wordmark.svg) | Logo plus name, for headers and banners. |
 | [`icon-512.png`](icon-512.png) | Raster icon for stores and templates (Unraid, TrueNAS, Synology). |
 | [`banner.svg`](banner.svg) | README header: lockers in the kind-of-model hues, with the logo's cube among them. One file for light and dark pages. |
+| [`readme/`](readme/) | README art in the same style: how it works (wide, and narrow for phones) and an icon for each core concept. |
 | [`banner-light.png`](banner-light.png), [`banner-dark.png`](banner-dark.png) | Plain header, for places that don't show SVG. |
 | [`social-preview.png`](social-preview.png) | GitHub social preview, 1280×640. |
 | [`linkedin-fit.png`](linkedin-fit.png) | Portrait post image, 2160×2700: fit and speed per machine. |
@@ -31,10 +32,10 @@ put a number or a hash in a picture unless the app or a command printed it. Demo
 Keep clear space of a quarter of the icon's width around it. Don't recolour, outline, rotate or put it on a busy
 photo. The spectrum belongs to the logo: the interface itself stays quiet.
 
-**The README banner is the one exception.** It uses the kind-of-model hues as decoration, shows the cube without its
-tile and touching other lockers, sets the name beside the scene, and moves a little on its own (vents light up, the
-cube blinks). It stays still when the system asks for reduced motion. Don't carry any of that into the app or other
-images.
+**The README art is the one exception:** the banner and the pictures in `readme/`. They use the kind-of-model hues as
+decoration, show the cube without its tile and touching other lockers, and move a little on their own (vents light up,
+the cube blinks, blocks travel). They stay still when the system asks for reduced motion. Don't carry any of that into
+the app or other images.
 
 ## Colour
 

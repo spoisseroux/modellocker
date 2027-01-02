@@ -69,7 +69,8 @@ with sync_playwright() as p:
     shot(docs / "screenshots/library-cards.png", "/?view=cards", 810, width=1440)
     # 1280 wide: every tab of "Use it" fits, and the README shows these three at full width
     shot(docs / "screenshots/model.png", waiting, 800, width=1280)
-    shot(docs / "screenshots/machines.png", "/machines", 900)
+    # the same size as library-dark: they sit side by side in the README, and the three machines fit in one row
+    shot(docs / "screenshots/machines.png", "/machines", 880, width=1440)
     shot(docs / "screenshots/starter.png", "/starter", 760)
     shot(docs / "screenshots/connect.png", "/connect", 800, width=1280)
     shot(docs / "screenshots/storage.png", "/storage", 675)
