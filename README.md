@@ -1,9 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.png">
-  <img alt="ModelLocker" src="docs/brand/banner-light.png" width="560">
-</picture>
+<img alt="ModelLocker" src="docs/brand/banner.svg" width="1012">
 
 **Manage your local AI models. Serve them across your network.**
 
